@@ -17,4 +17,8 @@ else
   python3 tools/piper_tts.py /tmp/clips.json app/audio /tmp/$V.onnx
   echo "ENGINE=piper" | tee app/audio/ENGINE
 fi
+command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+pip install --quiet praat-parselmouth
+python3 tools/fix_tone.py /tmp/clips.json app/audio
+node tools/check_tone.js /tmp/clips.json app/audio | tail -1
 ls app/audio/*.mp3 | wc -l; du -sh app/audio
