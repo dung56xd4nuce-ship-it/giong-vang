@@ -1,0 +1,353 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT=$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)
+          PLAT=$(ls -d "$SDK"/platforms/android-*/ | grep -E 'android-[0-9]+/$' | sort -V | tail -1)
+          AJAR="$PLAT/android.jar"
+          API=$(basename "$PLAT" | sed 's/android-//')
+          echo "build-tools: $BT  platform: $PLAT"
+          W=build; rm -rf $W
+          mkdir -p $W/src/vn/giongvang/app $W/res/values $W/res/drawable $W/assets $W/gen $W/classes $W/dex
+          cp app/index.html $W/assets/index.html
+
+          cat > $W/AndroidManifest.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vn.giongvang.app">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.RECORD_AUDIO" />
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+            <uses-permission android:name="android.permission.VIBRATE" />
+            <queries>
+              <intent>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+              </intent>
+            </queries>
+            <application android:label="@string/app_name" android:icon="@drawable/ic_launcher"
+                android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:allowBackup="false"
+                android:usesCleartextTraffic="false">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait"
+                  android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          XML
+
+          cat > $W/res/values/strings.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+            <string name="app_name">Gi&#7885;ng Vang</string>
+          </resources>
+          XML
+
+          cat > $W/res/drawable/ic_launcher.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#1C46C7" android:pathData="M0,0h108v108h-108z" />
+            <path android:fillColor="#1C46C7" android:pathData="M0,0h108v108h-108z" />
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M32,42 C42,43 46,66 56,66 S68,50 76,40" />
+            <path android:fillColor="#F5C24B" android:pathData="M76,40m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+          </vector>
+          XML
+
+          cat > $W/src/vn/giongvang/app/MainActivity.java <<'JAVA'
+          package vn.giongvang.app;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.media.AudioManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowInsets;
+          import android.widget.FrameLayout;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebViewClient;
+          import android.speech.tts.TextToSpeech;
+          import java.util.Locale;
+
+          import java.io.ByteArrayInputStream;
+          import java.io.InputStream;
+
+          public class MainActivity extends Activity {
+              private static final String ORIGIN = "https://giongvang.localapp/";
+              private static final int REQ_MIC = 7;
+              private WebView web;
+              private PermissionRequest pending;
+              private TextToSpeech tts;
+              private volatile boolean ttsOk = false;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  setVolumeControlStream(AudioManager.STREAM_MUSIC);
+                  try {
+                      tts = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+                          @Override
+                          public void onInit(int status) {
+                              if (status == TextToSpeech.SUCCESS && tts != null) {
+                                  int r = tts.setLanguage(new Locale("vi", "VN"));
+                                  ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                              }
+                          }
+                      });
+                  } catch (Exception e) {
+                      tts = null;
+                  }
+
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.rgb(13, 17, 30));
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(Color.rgb(13, 17, 30));
+                  root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                  root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                      @Override
+                      public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                          int l, t, r, b;
+                          if (Build.VERSION.SDK_INT >= 30) {
+                              android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars()
+                                      | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                              l = i.left; t = i.top; r = i.right; b = i.bottom;
+                          } else {
+                              l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
+                              r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
+                          }
+                          v.setPadding(l, t, r, b);
+                          return in;
+                      }
+                  });
+                  setContentView(root);
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+
+                  web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          String url = request.getUrl().toString();
+                          if (url.startsWith(ORIGIN)) {
+                              return false;
+                          }
+                          openExternal(url);
+                          return true;
+                      }
+
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          String url = request.getUrl().toString();
+                          if (!url.startsWith(ORIGIN)) {
+                              return null;
+                          }
+                          try {
+                              if (url.equals(ORIGIN) || url.startsWith(ORIGIN + "index.html")) {
+                                  InputStream in = getAssets().open("index.html");
+                                  return new WebResourceResponse("text/html", "utf-8", in);
+                              }
+                          } catch (Exception e) {
+                              // fall through to the empty response
+                          }
+                          return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(new Runnable() {
+                              @Override
+                              public void run() {
+                                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                      request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+                                  } else {
+                                      pending = request;
+                                      requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_MIC);
+                                  }
+                              }
+                          });
+                      }
+                  });
+
+                  web.loadUrl(ORIGIN + "index.html");
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode != REQ_MIC || pending == null) {
+                      return;
+                  }
+                  PermissionRequest request = pending;
+                  pending = null;
+                  if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                      request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+                  } else {
+                      request.deny();
+                  }
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (tts != null) {
+                      try { tts.stop(); tts.shutdown(); } catch (Exception e) { }
+                      tts = null;
+                  }
+                  if (web != null) {
+                      web.destroy();
+                      web = null;
+                  }
+                  super.onDestroy();
+              }
+
+              private void openExternal(String url) {
+                  try {
+                      startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                  } catch (Exception e) {
+                      // no browser installed
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web == null) {
+                      finish();
+                      return;
+                  }
+                  web.evaluateJavascript("(window.onAndroidBack && window.onAndroidBack()) ? '1' : '0'",
+                      new ValueCallback<String>() {
+                          @Override
+                          public void onReceiveValue(String value) {
+                              if (value == null || !value.contains("1")) {
+                                  finish();
+                              }
+                          }
+                      });
+              }
+
+              final class Bridge {
+                  @JavascriptInterface
+                  public boolean ttsReady() {
+                      return ttsOk && tts != null;
+                  }
+
+                  @JavascriptInterface
+                  public void speak(String text, float rate) {
+                      if (!ttsOk || tts == null || text == null) {
+                          return;
+                      }
+                      try {
+                          tts.setSpeechRate(rate > 0.3f && rate < 2f ? rate : 0.85f);
+                          tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gv");
+                      } catch (Exception e) {
+                          // engine unavailable
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void stopSpeak() {
+                      try { if (tts != null) tts.stop(); } catch (Exception e) { }
+                  }
+
+                  @JavascriptInterface
+                  public void openUrl(final String url) {
+                      if (url == null || !(url.startsWith("https://"))) {
+                          return;
+                      }
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              openExternal(url);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void share(final String text) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              Intent send = new Intent(Intent.ACTION_SEND);
+                              send.setType("text/plain");
+                              send.putExtra(Intent.EXTRA_TEXT, text);
+                              startActivity(Intent.createChooser(send, "Giong Vang"));
+                          }
+                      });
+                  }
+              }
+          }
+          JAVA
+
+          "$BT/aapt2" compile --dir $W/res -o $W/res.zip
+          "$BT/aapt2" link -o $W/base.apk -I "$AJAR" --manifest $W/AndroidManifest.xml -A $W/assets \
+            --java $W/gen --min-sdk-version 26 --target-sdk-version "$API" \
+            --version-code ${{ github.run_number }} --version-name 0.1.${{ github.run_number }} $W/res.zip
+          javac -encoding UTF-8 --release 8 -Xlint:-options -nowarn -classpath "$AJAR" -d $W/classes \
+            $(find $W/src $W/gen -name '*.java')
+          (cd $W/classes && jar cf ../classes.jar .)
+          "$BT/d8" --lib "$AJAR" --min-api 26 --output $W/dex $W/classes.jar
+          (cd $W/dex && zip -q -j ../base.apk classes.dex)
+          "$BT/zipalign" -f -p 4 $W/base.apk $W/aligned.apk
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > $W/release.jks
+          else
+            echo "::warning::No KEYSTORE_B64 secret; signing with a one-off key (updates need uninstall first)"
+            keytool -genkeypair -keystore $W/release.jks -storepass android -keypass android -alias giongvang \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Giong Vang"
+          fi
+          "$BT/apksigner" sign --ks $W/release.jks --ks-pass pass:android --key-pass pass:android \
+            --ks-key-alias giongvang --out GiongVang.apk $W/aligned.apk
+          "$BT/apksigner" verify --print-certs GiongVang.apk
+          ls -la GiongVang.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Giong Vang ${{ github.run_number }}
+          make_latest: true
+          files: GiongVang.apk
