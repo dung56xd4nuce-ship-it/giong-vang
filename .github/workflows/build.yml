@@ -19,6 +19,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Render model audio
+        run: ./build.sh && tools/gen-audio.sh
+
       - name: Build APK
         shell: bash
         env:
@@ -34,6 +41,7 @@ jobs:
           W=build; rm -rf $W
           mkdir -p $W/src/vn/giongvang/app $W/res/values $W/res/drawable $W/assets $W/gen $W/classes $W/dex
           cp app/index.html $W/assets/index.html
+          cp -r app/audio $W/assets/audio
 
           cat > $W/AndroidManifest.xml <<'XML'
           <?xml version="1.0" encoding="utf-8"?>
@@ -132,7 +140,7 @@ jobs:
                                   ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                               }
                           }
-                      });
+                      }, "com.google.android.tts");
                   } catch (Exception e) {
                       tts = null;
                   }
@@ -185,7 +193,15 @@ jobs:
                               return null;
                           }
                           try {
-                              if (url.equals(ORIGIN) || url.startsWith(ORIGIN + "index.html")) {
+                              String rel = url.substring(ORIGIN.length());
+                      int q = rel.indexOf('?');
+                      if (q >= 0) {
+                          rel = rel.substring(0, q);
+                      }
+                      if (rel.matches("audio/[a-z0-9]+\\.mp3")) {
+                          return new WebResourceResponse("audio/mpeg", null, getAssets().open(rel));
+                      }
+                      if (url.equals(ORIGIN) || url.startsWith(ORIGIN + "index.html")) {
                                   InputStream in = getAssets().open("index.html");
                                   return new WebResourceResponse("text/html", "utf-8", in);
                               }

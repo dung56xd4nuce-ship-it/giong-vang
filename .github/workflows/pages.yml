@@ -3,7 +3,7 @@ name: Publish web app (iPhone)
 on:
   push:
     branches: [main]
-    paths: ['app/**', '.github/workflows/pages.yml']
+    paths: ['app/**', 'src/**', 'tools/**', 'dsp.js', 'build.sh', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,11 +23,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Render model audio
+        run: ./build.sh && tools/gen-audio.sh
       - name: Collect site files
         run: |
           mkdir -p _site
           # only the public web app files; never the signing key
           cp app/index.html app/manifest.webmanifest app/icon-*.png _site/
+          cp -r app/audio _site/audio
           touch _site/.nojekyll
           ls -la _site
       - uses: actions/upload-pages-artifact@v3

@@ -1,76 +1,8 @@
 (function(){
 "use strict";
-/* ---------- tone helpers ---------- */
-const H2N={'ả':'ạ','ẩ':'ậ','ẳ':'ặ','ẻ':'ẹ','ể':'ệ','ỉ':'ị','ỏ':'ọ','ổ':'ộ','ở':'ợ','ủ':'ụ','ử':'ự','ỷ':'ỵ'};
-const NANG={}; Object.keys(H2N).forEach(k=>{ NANG[H2N[k]]=1; });
-const chars=w=>Array.from(w.toLowerCase().normalize('NFC'));
-const isHoi=w=>chars(w).some(c=>H2N[c]);
-const isNang=w=>chars(w).some(c=>NANG[c]);
-const twin=w=>Array.from(w.normalize('NFC')).map(c=>H2N[c]||c).join('');
-const toneOfWord=w=>isHoi(w)?'hoi':(isNang(w)?'nang':null);
+const {H2N,isHoi,isNang,twin,toneOfWord,countSyl,S,ALL,STAGES,ALL_LESSONS,targetsOf,exLabel,clipId,clipsOf}=GV;
 const num=(v,d)=>v.toFixed(d==null?1:d).replace('.',',');
 const clamp=DSP.clamp, band=DSP.band;
-const countSyl=t=>{ const m=t.replace(/[\/*|]/g,' ').match(/[\p{L}\p{N}]+/gu); return m?m.length:0; };
-
-/* ---------- curriculum ---------- */
-const L=w=>({k:'listen',w:w});
-const S=(show,cap,expect)=>({k:'tone',mode:'syl',show:show,cap:cap,expect:expect});
-const P=w=>S(w+' '+twin(w),'Nói hai tiếng, nghỉ nửa giây ở giữa');
-const CH=a=>S(a.join(' '),'Nói từng tiếng, nghỉ nửa giây giữa các tiếng');
-const C=(show,cap)=>({k:'tone',mode:'chunk',show:show,cap:cap});
-const SP=(text,focus)=>({k:'speech',text:text,focus:focus});
-const ALL=['pace','pause','pitch','dyn','tail'];
-const STAGES=[
- {n:1,name:'Sửa dấu hỏi',sub:'Hết nói hỏi thành nặng',lessons:[
-  {id:'h1',title:'Nghe ra khác biệt',sub:'Tai nhận ra trước, miệng sửa sau',ex:[
-    {k:'info',title:'Hai đường giọng',lines:['Dấu hỏi: giọng đi xuống thấp rồi vòng lên, kéo dài.','Dấu nặng: giọng rơi xuống rồi tắc lại ngay, rất ngắn.','Người nói ngọng thường cắt cụt tiếng trước khi kịp vòng lên. Việc của bạn là kéo dài và thả giọng đi lên.']},
-    L('bảo'),L('củ'),L('tả'),L('mở'),
-    S('ưm','Ngậm miệng, ngân: xuống thấp rồi vòng lên',['hoi']),S('ả','Nói quá lên: dài và vòng'),S('ạ','Ngắn, rơi và tắc'),S('ả ạ','Nói hai tiếng, nghỉ nửa giây ở giữa')]},
-  {id:'h2',title:'Tiếng mở',sub:'cả, tủ, củ, mở…',ex:[S('cả'),S('tủ'),S('củ'),S('mở'),L('tủ'),S('kể'),S('đổ'),S('nghỉ'),S('quả')]},
-  {id:'h3',title:'Tiếng có âm cuối',sub:'bảo, hỏi, phải, hiểu…',ex:[S('bảo'),S('hỏi'),S('phải'),S('hiểu'),L('hải'),S('bảy'),S('tuổi'),S('sửa'),S('giỏi')]},
-  {id:'h4',title:'Cặp hỏi và nặng 1',sub:'Hai tiếng, hai nghĩa',ex:[P('bảo'),P('tả'),P('củ'),P('tủ'),L('nghỉ'),P('nghỉ'),P('đổ'),P('mở')]},
-  {id:'h5',title:'Cặp hỏi và nặng 2',sub:'Hai tiếng, hai nghĩa',ex:[P('kể'),P('quả'),P('hải'),P('bản'),L('lửa'),P('tỉnh'),P('lửa'),P('sử')]},
-  {id:'h6',title:'Chuỗi tiếng rời',sub:'Giữ đường vòng qua nhiều tiếng',ex:[CH(['thử','hỏi','cả','tổ']),CH(['bảy','quả','bưởi']),CH(['nghỉ','ở','biển']),CH(['cửa','sổ','mở']),CH(['phải','hiểu','cả']),CH(['bảo','bạn','hỏi','lại'])]},
-  {id:'h7',title:'Cụm từ',sub:'Dấu hỏi ở cuối cụm',ex:['câu hỏi','ăn quả','đi ngủ','mở cửa','rất giỏi','bảy tuổi','nghỉ ở biển','chuẩn bị đầy đủ'].map(t=>C(t,'Nói liền cả cụm. Máy chấm tiếng cuối.'))},
-  {id:'h8',title:'Câu ngắt cụm',sub:'Đưa dấu hỏi vào câu',ex:['Cả tổ | nghỉ ở biển | bảy buổi.','Thảo mở cửa | để thở.','Bảo hỏi | cửa hàng nhỏ | bán tỏi.','Việc này phải hiểu | thì mới giải | cho nổi.','Hãy chuẩn bị | thật tỉ mỉ | và đầy đủ.','Tôi khẳng định | chúng ta đủ | khả năng thay đổi.'].map(t=>C(t,'Nghỉ ngắn ở mỗi dấu |. Máy chấm tiếng cuối mỗi cụm.'))},
-  {id:'h9',title:'Đoạn nói',sub:'Giữ dấu hỏi khi nói dài',ex:['Thưa cả tổ, | hôm nay tôi xin hỏi | một câu rất nhỏ: | chúng ta đã chuẩn bị | thật đầy đủ?','Việc gì cũng phải hiểu, | hiểu rồi mới bảo, | bảo rồi phải thử, | thử xong mới kể.','Tôi khẳng định | chúng ta sẽ thay đổi | và phát triển.'].map(t=>C(t,'Nghỉ ngắn ở mỗi dấu |. Máy chấm tiếng cuối mỗi cụm.'))}
- ]},
- {n:2,name:'Giọng diễn thuyết',sub:'Dõng dạc, truyền cảm, thuyết phục',lessons:[
-  {id:'d1',title:'Cột hơi',sub:'Giọng vang bắt đầu từ hơi thở bụng',ex:[
-    {k:'info',title:'Thở bụng',lines:['Đứng thẳng, thả lỏng vai, đặt một tay lên bụng.','Hít bằng mũi 4 giây cho bụng phình ra, giữ 2 giây.','Ngân đều một âm, to vừa phải, đến hết hơi. Mốc đạt là 12 giây, tốt là 18 giây.']},
-    {k:'sustain',show:'a'},{k:'sustain',show:'ô'},{k:'sustain',show:'m',cap:'Ngậm miệng, cảm nhận môi và mũi rung'},
-    {k:'cresc',show:'a',cap:'Bắt đầu thật nhỏ, lớn dần đều đến thật to'}]},
-  {id:'d2',title:'Tròn vành rõ chữ',sub:'Mở khẩu hình, đủ từng tiếng',ex:['Buổi trưa ăn bưởi chua.','Nồi đồng nấu ốc, nồi đất nấu ếch.','Con lươn nó luồn qua lườn.','Ba bà bán bánh bò bên bờ biển.','Lúa nếp là lúa nếp làng, lúa lên lớp lớp lòng nàng lâng lâng.'].map(t=>({k:'clarity',text:t}))},
-  {id:'d3',title:'Nhịp và quãng nghỉ',sub:'Chậm lại, dừng đúng chỗ',ex:[
-    SP('Thưa các anh chị, / hôm nay tôi chỉ nói một điều. // Một điều thôi, / nhưng tôi tin / nó đáng để chúng ta dừng lại / và lắng nghe.',['pace','pause']),
-    SP('Chúng ta không thiếu ý tưởng. / Chúng ta không thiếu người giỏi. // Điều chúng ta thiếu / là dám bắt đầu.',['pace','pause']),
-    SP('Có ba việc / tôi muốn mọi người nhớ. // Một: / an toàn là trên hết. // Hai: / làm đúng ngay từ đầu. // Ba: / thấy sai thì nói, / đừng im lặng.',['pace','pause']),
-    SP('Ba việc ấy, / ngày nào cũng làm, / thì việc khó mấy / cũng xong. // Tôi tin như vậy. // Và tôi mong / các bạn cũng tin như vậy.',['pace','pause'])]},
-  {id:'d4',title:'Lên xuống và nhấn',sub:'Giọng có sóng mới truyền cảm',ex:[
-    SP('Tôi *không* tin vào may mắn. / Tôi tin vào *chuẩn bị*. // Mỗi ngày *một* chút, / mỗi việc *kỹ* hơn một chút.',['pitch','dyn','tail']),
-    SP('Và rồi sẽ đến lúc / người ta gọi thành quả của bạn / là *phi thường*. // Nhưng bạn biết rõ: / đó chỉ là *kiên trì*.',['pitch','dyn','tail']),
-    SP('Bạn hỏi tôi: / làm sao để người khác *lắng nghe*? // Hãy nói điều bạn *thật sự* tin. // Nói *chậm* lại. / Nhìn vào *mắt* họ.',['pitch','dyn','tail']),
-    SP('Khi đến ý quan trọng nhất, / hãy *dừng* một nhịp. // Im lặng / không phải là quên lời. // Im lặng / là để người nghe *chờ* bạn.',['pitch','dyn','tail'])]},
-  {id:'d5',title:'Bài nói 60 giây',sub:'Chấm đủ năm tiêu chí',ex:[
-    SP('Kính thưa quý vị, / thưa các anh chị và các bạn. // Mười năm trước, / tôi đứng ở cuối một hội trường như thế này, / và không dám giơ tay phát biểu. // Tôi sợ nói sai. / Tôi sợ giọng mình không hay. / Tôi sợ ánh mắt của người khác. // Rồi một người thầy bảo tôi: / *giọng nói* không phải thứ trời cho, / giọng nói là thứ *luyện* mà thành. // Từ hôm đó, / mỗi sáng tôi đọc to mười phút. / Chỉ *mười phút* thôi. // Hôm nay, / tôi đứng đây / để nói với các bạn một điều: // nếu tôi làm được, / các bạn *cũng* làm được. // Hãy bắt đầu / ngay từ *ngày mai*.',ALL),
-    SP('Thưa cả đội, / chúng ta đang ở chặng *khó nhất*. // Thời gian gấp, / việc nhiều, / áp lực từ mọi phía. // Nhưng tôi muốn mọi người nhớ: / những gì chúng ta làm hôm nay / sẽ còn được dùng *nhiều năm* sau. // Sẽ có người tin vào nó. / Sẽ có người dựa vào nó. // Vì vậy, / chúng ta không làm cho *xong*. / Chúng ta làm cho *đúng*. // Mỗi chi tiết, / mỗi con số, / mỗi quyết định, / đều mang *tên* của chúng ta. // Hãy làm / để sau này nhìn lại, / ai cũng có thể nói: / *tôi tự hào* / vì đã có mặt ở đây.',ALL),
-    {k:'speech',custom:true,focus:ALL}]}
- ]}
-];
-const ALL_LESSONS=[]; STAGES.forEach(s=>s.lessons.forEach(l=>{ l.stage=s.n; ALL_LESSONS.push(l); }));
-function targetsOf(ex){
-  if(ex.mode==='chunk') return ex.show.split('|').map(c=>{ const ws=c.replace(/[.,:;?!]/g,'').trim().split(/\s+/), w=ws[ws.length-1]; return {label:w,expect:toneOfWord(w)}; });
-  const ws=ex.show.split(' '); return ws.map((w,i)=>({label:w,expect:ex.expect?ex.expect[i]:toneOfWord(w)}));
-}
-function exLabel(ex){
-  if(ex.k==='listen') return 'Nghe: '+ex.w+' / '+twin(ex.w);
-  if(ex.k==='tone') return ex.show.replace(/\s*\|\s*/g,' ');
-  if(ex.k==='sustain') return 'Ngân “'+ex.show+'” một hơi';
-  if(ex.k==='cresc') return 'Ngân lớn dần';
-  if(ex.custom) return 'Bài nói của bạn';
-  return (ex.text||'').replace(/[\/*]/g,'').replace(/\s+/g,' ').trim();
-}
-
 /* ---------- dom + store ---------- */
 function el(tag,attrs){
   const e=document.createElement(tag);
@@ -129,6 +61,20 @@ function fx(score){
   notes.forEach((f,i)=>{ const o=c.createOscillator(), g=c.createGain(); o.type='sine'; o.frequency.value=f; o.connect(g); g.connect(c.destination);
     g.gain.setValueAtTime(0.0001,t+i*0.12); g.gain.linearRampToValueAtTime(0.12,t+i*0.12+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.12+0.22); o.start(t+i*0.12); o.stop(t+i*0.12+0.25); });
 }
+/* Model clips: bundled recordings (audio/<id>.mp3, rendered at build time), device voice only as a fallback. */
+const Model={
+  cache:{}, src:null, token:0,
+  load(id){ if(!this.cache[id]) this.cache[id]=fetch('audio/'+id+'.mp3').then(r=>{ if(!r.ok) throw new Error('missing'); return r.arrayBuffer(); }).then(ab=>new Promise((res,rej)=>{ const p=AC().decodeAudioData(ab,res,rej); if(p&&p.catch) p.catch(rej); })).catch(e=>{ delete this.cache[id]; throw e; }); return this.cache[id]; },
+  prefetch(clips){ clips.forEach(c=>{ this.load(clipId(c.kind,c.text)).catch(()=>{}); }); },
+  play(clips,gap){
+    this.stop(); const tk=++this.token; let i=0; const g=gap==null?0.45:gap;
+    const step=()=>{ if(tk!==this.token||i>=clips.length) return; const c=clips[i++];
+      this.load(clipId(c.kind,c.text)).then(buf=>{ if(tk!==this.token) return; const ctx=AC(), n=ctx.createBufferSource(); n.buffer=buf; n.connect(ctx.destination); n.onended=()=>{ if(this.src===n) this.src=null; setTimeout(step,g*1000); }; this.src=n; n.start(); })
+        .catch(()=>{ if(tk!==this.token) return; const rest=[c].concat(clips.slice(i)); i=clips.length; TTS.say(rest.map(x=>x.text).join('. '),c.kind==='word'?0.75:0.9); }); };
+    step();
+  },
+  stop(){ this.token++; if(this.src){ try{ this.src.stop(); }catch(e){} this.src=null; } TTS.stop(); }
+};
 function playBuf(buf){ try{ const c=AC(), b=c.createBuffer(1,buf.length,buf.sampleRate); b.getChannelData(0).set(buf.getChannelData(0)); const s=c.createBufferSource(); s.buffer=b; s.connect(c.destination); s.start(); }catch(e){} }
 function viVoice(){ try{ return (window.speechSynthesis.getVoices()||[]).filter(v=>/^vi/i.test(v.lang))[0]||null; }catch(e){ return null; } }
 try{ if(window.speechSynthesis){ window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=function(){}; } }catch(e){}
@@ -342,7 +288,7 @@ function progress(){
 
 function modal(title,text,buttons){ const m=el('div',{class:'modal',role:'dialog','aria-modal':'true'}), p=el('div',{class:'panel'},el('h2',{text:title}),el('p',{text:text})), row=el('div',{class:'btns'}); buttons.forEach(b=>row.append(el('button',{class:'btn'+(b.primary?' primary':''),type:'button',text:b.text,onclick:()=>{ m.remove(); if(b.fn) b.fn(); }}))); p.append(row); m.append(p); document.body.append(m); }
 function startSession(lesson){ try{ AC(); }catch(e){} sess={lesson:lesson,list:lesson.ex,i:0,best:[],choice:null}; view='session'; render(); }
-function exitSession(){ modal('Dừng bài học?','Điểm các bài tập đã làm trong lượt này sẽ không được tính.',[{text:'Dừng',fn:()=>{ Mic.close(); TTS.stop(); sess=null; view='home'; render(); }},{text:'Học tiếp',primary:true}]); }
+function exitSession(){ modal('Dừng bài học?','Điểm các bài tập đã làm trong lượt này sẽ không được tính.',[{text:'Dừng',fn:()=>{ Mic.close(); Model.stop(); sess=null; view='home'; render(); }},{text:'Học tiếp',primary:true}]); }
 function micHelp(){ modal('Chưa dùng được micro','App cần quyền micro để nghe và chấm giọng bạn. Mở Cài đặt của máy, tìm Giọng Vang (hoặc trình duyệt đang dùng), bật quyền Micro rồi thử lại.',[{text:'Đã hiểu',primary:true}]); }
 
 function renderPrompt(ex){
@@ -365,9 +311,10 @@ function session(){
   app.append(el('div',{class:'sbar'},el('button',{class:'x',type:'button','aria-label':'Dừng bài học',text:'✕',onclick:exitSession}),el('div',{class:'prog',role:'progressbar','aria-valuemin':'0','aria-valuemax':String(s.list.length),'aria-valuenow':String(s.i)},bar),el('span',{class:'small muted num',text:(s.i+1)+'/'+s.list.length})));
   const box=el('div',{class:'stagebox'}), bottom=el('div');
   app.append(box,bottom);
-  const next=()=>{ if(ex.k!=='info'&&s.best[s.i]==null) s.best[s.i]=0; Mic.cancel(); TTS.stop(); s.i++; s.choice=null; if(s.i>=s.list.length) finish(); else render(); };
+  const next=()=>{ if(ex.k!=='info'&&s.best[s.i]==null) s.best[s.i]=0; Mic.cancel(); Model.stop(); s.i++; s.choice=null; if(s.i>=s.list.length) finish(); else render(); };
   const record=score=>{ s.best[s.i]=Math.max(s.best[s.i]||0,score); logAttempt(score); fx(score); };
   box.append(el('div',{class:'kicker',text:s.lesson.title}));
+  Model.prefetch(clipsOf(ex).concat(s.list[s.i+1]?clipsOf(s.list[s.i+1]):[]));
 
   if(ex.k==='info'){
     box.append(el('div',{class:'ask',text:ex.title})); ex.lines.forEach(t=>box.append(el('p',{style:'font-size:17px',text:t})));
@@ -378,10 +325,10 @@ function session(){
   box.append(el('div',{class:'ask',text:askOf(ex)}));
 
   if(ex.k==='listen'){
-    const pair=[ex.w,twin(ex.w)], voice=TTS.ok();
+    const pair=[ex.w,twin(ex.w)], W=w=>({kind:'word',text:w});
     if(!s.choice) s.choice={target:Math.random()<0.5?0:1,picked:null};
-    const st=s.choice, playTarget=()=>{ if(voice) TTS.say(pair[st.target],0.8); else hum(st.target?'nang':'hoi'); };
-    box.append(el('button',{class:'bigplay',type:'button','aria-label':'Nghe',onclick:playTarget},ic('play')),el('p',{class:'hint',text:voice?'Chạm để nghe, rồi chọn tiếng bạn nghe được':'Chạm để nghe đường giọng, rồi chọn dấu'}));
+    const st=s.choice, playTarget=()=>Model.play([W(pair[st.target])]);
+    box.append(el('button',{class:'bigplay',type:'button','aria-label':'Nghe',onclick:playTarget},ic('play')),el('p',{class:'hint',text:'Chạm để nghe lại, rồi chọn tiếng bạn nghe được'}));
     const ch=el('div',{class:'choices'});
     pair.forEach((w,i)=>{ const b=el('button',{class:'choice '+(i?'nang':'hoi'),type:'button',onclick:()=>{ if(st.picked!=null) return; st.picked=i; record(i===st.target?100:0); render(); }},w,el('small',{text:i?'dấu nặng':'dấu hỏi'}));
       if(st.picked!=null){ b.disabled=true; if(i===st.target) b.className='choice right'; else if(i===st.picked) b.className='choice wrong'; } ch.append(b); });
@@ -389,7 +336,7 @@ function session(){
     if(st.picked==null){ bottom.className='dock'; bottom.append(el('button',{class:'skip',type:'button',text:'Bỏ qua bài tập này',onclick:next})); later(playTarget); }
     else{ const ok=st.picked===st.target; bottom.className='sheet '+(ok?'good':'bad');
       bottom.append(el('div',{class:'verdict'},el('div',null,el('b',{class:ok?'good-t':'bad-t',text:ok?'Đúng rồi':'Chưa đúng'}),el('span',{class:'tip',text:'Đó là “'+pair[st.target]+'”: '+(st.target?'rơi xuống và tắc, rất ngắn.':'xuống thấp rồi vòng lên, kéo dài.')}))),
-        el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>{ if(voice) TTS.say(pair[0]+'. '+pair[1],0.75); else{ hum('hoi'); setTimeout(()=>hum('nang'),900); } }},ic('play'),'Nghe lại cả hai')),
+        el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(pair[0]),W(pair[1])],0.6)},ic('play'),'Nghe lại cả hai')),
         el('div',{class:'btns'},el('button',{class:'btn',type:'button',text:'Câu khác',onclick:()=>{ s.choice=null; render(); }}),el('button',{class:'btn primary',type:'button',text:'Tiếp tục',onclick:next}))); }
     return;
   }
@@ -398,11 +345,11 @@ function session(){
   let ta=null;
   if(ex.custom){ ta=el('textarea',{id:'custom-text','aria-label':'Bài nói của bạn',placeholder:'Dán hoặc gõ bài nói của bạn. Có thể thêm dấu / và // để đánh dấu chỗ nghỉ.'}); try{ ta.value=localStorage.getItem(KEY+':text')||''; }catch(e){} ta.addEventListener('input',()=>{ try{ localStorage.setItem(KEY+':text',ta.value); }catch(e){} }); box.append(ta,el('p',{class:'small muted',text:'Máy đếm số tiếng trong văn bản để tính tốc độ, nên hãy đọc trọn bài.'})); }
   if(ex.k==='tone'){ const tg=targetsOf(ex), aids=el('div',{class:'aids'}), say=ex.show.replace(/\s*\|\s*/g,', ');
-    if(TTS.ok()&&ex.show!=='ưm') aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>TTS.say(ex.mode==='syl'?tg.map(g=>g.label).join('. '):say,ex.mode==='syl'?0.75:0.85)},ic('play'),'Nghe mẫu'));
+    if(ex.show!=='ưm') aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex),0.5)},ic('play'),'Nghe mẫu'));
     aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>hum('hoi',true)},ic('wave'),'Đường hỏi'));
     if(tg.some(g=>g.expect==='nang')) aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>hum('nang')},ic('wave'),'Đường nặng'));
     box.append(aids); }
-  else if((ex.k==='clarity'||(ex.k==='speech'&&!ex.custom))&&TTS.ok()) box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>TTS.say(ex.text.replace(/\s\/\/\s/g,'. ').replace(/\s\/\s/g,', ').replace(/\*/g,''),0.9)},ic('play'),'Nghe đọc mẫu')));
+  else if(ex.k==='clarity'||(ex.k==='speech'&&!ex.custom)) box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex))},ic('play'),'Nghe đọc mẫu')));
 
   const cv=el('canvas',{'aria-hidden':'true'}), micBtn=el('button',{class:'mic',type:'button','aria-label':'Bắt đầu nói'},ic('mic')), lbl=el('div',{class:'lbl',role:'status',text:s.best[s.i]!=null?'Chạm để nói lại':'Chạm micro rồi nói'}), levels=[];
   function drawLevel(){ const z=setup(cv,44), g=z.g, n=Math.floor(z.w/5), a=levels.slice(-n); g.fillStyle=css(Mic.on?'--accent':'--line'); for(let i=0;i<n;i++){ const v=i<a.length?clamp((a[i]+62)/50,0.04,1):0.04; const h=v*z.h; g.fillRect(i*5,(z.h-h)/2,3,h); } }
@@ -417,7 +364,7 @@ function session(){
   }
   function startRec(){
     if(ex.custom&&countSyl(ta.value)<5){ lbl.textContent='Hãy nhập bài nói của bạn trước.'; return; }
-    TTS.stop(); try{ AC(); }catch(e){}
+    Model.stop(); try{ AC(); }catch(e){}
     micBtn.disabled=true;
     Mic.open().then(()=>{
       if(view!=='session'||sess!==s||s.list[s.i]!==ex) return;
@@ -458,6 +405,6 @@ function summary(){
 }
 function render(){ app.textContent=''; if(view==='session'&&sess) session(); else if(view==='summary'&&sess) summary(); else if(view==='progress') progress(); else{ view='home'; home(); } }
 window.onAndroidBack=function(){ const m=document.querySelector('.modal'); if(m){ m.remove(); return true; } if(view==='session'){ exitSession(); return true; } if(view!=='home'){ sess=null; view='home'; render(); return true; } return false; };
-document.addEventListener('visibilitychange',()=>{ if(document.hidden){ TTS.stop(); if(Mic.on) Mic.stop(); } });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden){ Model.stop(); if(Mic.on) Mic.stop(); } });
 render();
 })();
