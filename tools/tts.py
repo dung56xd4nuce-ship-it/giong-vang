@@ -11,7 +11,7 @@ async def one(sem, c, out):
         return True
     text = c["text"] + ("." if c["kind"] == "word" else "")
     async with sem:
-        for attempt in range(4):
+        for attempt in range(2):
             try:
                 await edge_tts.Communicate(text, VOICE, rate=RATE[c["kind"]]).save(path)
                 if os.path.getsize(path) > 1000:
