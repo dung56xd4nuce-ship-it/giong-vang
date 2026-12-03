@@ -1,6 +1,6 @@
 (function(){
 "use strict";
-const {H2N,isHoi,isNang,twin,toneOfWord,countSyl,S,ALL,STAGES,ALL_LESSONS,targetsOf,exLabel,clipId,clipsOf}=GV;
+const {JOIN,splitHoi,H2N,isHoi,isNang,twin,toneOfWord,countSyl,S,ALL,STAGES,ALL_LESSONS,targetsOf,exLabel,clipId,clipsOf}=GV;
 const num=(v,d)=>v.toFixed(d==null?1:d).replace('.',',');
 const clamp=DSP.clamp, band=DSP.band;
 /* ---------- dom + store ---------- */
@@ -116,7 +116,7 @@ const Mic={
 
 /* ---------- drawing ---------- */
 function setup(cv,h){ const dpr=window.devicePixelRatio||1, w=cv.clientWidth||320; cv.style.height=h+'px'; cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); const g=cv.getContext('2d'); g.scale(dpr,dpr); g.font='11px system-ui,sans-serif'; return {g:g,w:w,h:h}; }
-const TPL={hoi:[[0,0],[120,-2.5],[240,-5],[330,-4],[430,-1]],nang:[[0,0.5],[90,-1.5],[190,-5]]};
+const TPL={huyen:[[0,0],[200,-1.2],[420,-3]],hoi:[[0,0],[120,-2.5],[240,-5],[330,-4],[430,-1]],nang:[[0,0.5],[90,-1.5],[190,-5]]};
 function drawTone(cv,t,tpl,color,h){
   const s=setup(cv,h||120), g=s.g, Lp=28, R=8, T=8, B=18, tmax=Math.max(600,(t.st.length?t.st[t.st.length-1][0]:0)+60), lo=-9, hi=4;
   const X=ms=>Lp+(s.w-Lp-R)*ms/tmax, Y=v=>T+(s.h-T-B)*(hi-Math.max(lo,Math.min(hi,v)))/(hi-lo);
@@ -144,21 +144,32 @@ const clsOf=s=>s>=80?'good':(s>=60?'warn':'bad');
 const titleOf=s=>s>=90?'Xuất sắc':(s>=80?'Rất tốt':(s>=60?'Đạt':(s>=40?'Gần được':'Chưa đạt')));
 
 /* ---------- scoring ---------- */
-function toneScore(t,expect,tailMode){
+function toneScore(t,expect,tailMode,bk){
   if(!t.ok) return expect==='nang'?70:15;
-  if(expect==='hoi') return Math.round(100*(tailMode?clamp(t.rise/3,0,1):t.hoi));
+  if(expect==='hoi'){
+    let v=Math.round(100*(tailMode?clamp(t.rise/3,0,1):t.hoi));
+    if(!tailMode&&bk&&bk.has) v=Math.max(v,t.dur>=300?90:(t.dur>=240?72:v));  // trầm + dứt nói liền
+    return v;
+  }
+  if(expect==='huyen') return Math.round(100*(0.55*clamp(1-(t.rise-0.6)/2,0,1)+0.45*clamp((t.dur-140)/160,0,1)));
   return Math.round(100*(tailMode?clamp(1-(t.rise-0.5)/2,0,1):(0.6*clamp(1-(t.rise-0.3)/2,0,1)+0.4*clamp((400-t.dur)/140,0,1))));
 }
+const q=w=>'“'+w+'”';
 function toneTip(p,tailMode){
-  const t=p.t, w='“'+p.tg.label+'”';
-  if(!t.ok) return 'Tiếng '+w+' quá ngắn hoặc khàn nên máy không đo được. Nói to và tròn tiếng hơn.';
+  const t=p.t, w=p.tg.label, d=splitHoi(w);
+  if(!t.ok) return 'Tiếng '+q(w)+' quá ngắn hoặc khàn nên máy không đo được. Nói to và tròn tiếng hơn.';
   if(p.tg.expect==='hoi'){
-    if(p.score>=80) return 'Tiếng '+w+' đã xuống rồi vòng lên rõ. Giữ đúng cảm giác này.';
-    if(t.rise<1.3) return (tailMode||t.dur>=280)?'Tiếng '+w+' mới chỉ đi xuống. Xuống tới đáy rồi kéo giọng vòng lên, như hỏi lại “hả?”.':'Tiếng '+w+' bị cụt và tắc, đang thành dấu nặng. Kéo dài gấp đôi, xuống thấp rồi thả giọng vòng lên.';
-    return 'Tiếng '+w+' đã có vòng lên nhưng còn ít. Lên cao hơn và kéo dài thêm.';
+    if(p.score>=80) return 'Tiếng '+q(w)+' đã rõ dấu hỏi: đủ phần trầm '+(d?q(d.base)+' ':'')+'và phần dứt '+(d?q(d.tail):'ở cuối')+'.';
+    if(!d) return 'Tiếng '+q(w)+' chưa rõ dấu hỏi. Nói phần trầm trước, thêm phần dứt ngắn ở cuối.';
+    if(t.dur<260) return 'Tiếng '+q(w)+' đang bị cụt thành '+q(twin(w))+'. Nói '+q(d.base)+' trước cho đủ dài, rồi thêm '+q(d.tail)+': '+d.base+' … '+d.tail+', nhanh dần cho liền thành '+q(w)+'.';
+    return 'Tiếng '+q(w)+' mới có phần trầm '+q(d.base)+'. Thêm phần dứt '+q(d.tail)+' ngắn ở cuối, nói liền: '+d.base+'-'+d.tail+'.';
   }
-  if(p.score>=80) return 'Tiếng '+w+' ngắn, rơi xuống và tắc. Đúng dấu nặng.';
-  return t.rise>=1.3?'Tiếng '+w+' đang vòng lên như dấu hỏi. Dấu nặng thì rơi xuống và dừng ngay.':'Tiếng '+w+' hơi dài. Dấu nặng cần cắt dứt khoát.';
+  if(p.tg.expect==='huyen'){
+    if(p.score>=80) return q(w)+' trầm và đủ dài. Đúng phần đầu của dấu hỏi.';
+    return t.rise>=1.3?q(w)+' đang lên giọng. Giữ giọng trầm, đi xuống nhẹ như dấu huyền.':q(w)+' còn ngắn. Kéo dài, giọng trầm và đều như dấu huyền.';
+  }
+  if(p.score>=80) return 'Tiếng '+q(w)+' ngắn và dứt. Đúng dấu nặng.';
+  return t.rise>=1.3?'Tiếng '+q(w)+' đang lên giọng. Dấu nặng thì rơi xuống và dừng ngay.':'Tiếng '+q(w)+' hơi dài. Dấu nặng cần ngắn, cắt dứt khoát.';
 }
 function evalTone(buf,ex){
   const m=DSP.prep(buf,25), fr=DSP.frames(m.x,m.sr,10), chunk=ex.mode==='chunk', tg=targetsOf(ex), need=tg.length;
@@ -172,14 +183,16 @@ function evalTone(buf,ex){
   const off=need-cl.length, parts=[];
   tg.forEach((g,i)=>{ const c=cl[i-off]; if(!c||!g.expect) return;
     const long=(c[1]-c[0]+1)*fr.hop>720, tm=chunk||long, t=tm?DSP.tail(fr,c[0],c[1],chunk?450:600):DSP.tone(fr,c[0],c[1]);
-    parts.push({tg:g,t:t,tail:tm,score:toneScore(t,g.expect,tm)}); });
+    const bk=(!tm&&g.expect==='hoi')?DSP.brk(fr,c[0],c[1]):null;
+    parts.push({tg:g,t:t,tail:tm,bk:bk,score:toneScore(t,g.expect,tm,bk)}); });
   if(!parts.length) return {retry:'Chưa chấm được. Chạm để nói lại.'};
   const score=Math.round(parts.reduce((a,p)=>a+p.score,0)/parts.length), nodes=[];
   parts.forEach(p=>{ if(p.tg.expect==='hoi'&&p.tg.label!=='ưm'){ const w=store.words[p.tg.label]||(store.words[p.tg.label]={best:0,last:0,n:0}); w.last=p.score; w.n++; if(p.score>w.best) w.best=p.score; } });
   parts.forEach(p=>{ const cv=el('canvas',{role:'img','aria-label':'Đường cao độ của tiếng '+p.tg.label}), c=clsOf(p.score);
-    nodes.push(el('div',{class:'tcard'},el('div',{class:'hd'},el('span',{class:p.tg.expect,text:p.tg.label+(p.tg.expect==='hoi'?' · hỏi':' · nặng')}),el('span',{class:c+'-t num',text:p.score+' điểm'})),cv));
+    nodes.push(el('div',{class:'tcard'},el('div',{class:'hd'},el('span',{class:p.tg.expect,text:p.tg.label+({hoi:' · hỏi',nang:' · nặng',huyen:' · huyền'}[p.tg.expect]||'')}),el('span',{class:c+'-t num',text:p.score+' điểm'})),cv));
     later(()=>drawTone(cv,p.t,p.tail?null:p.tg.expect,css('--'+c),parts.length>2?84:116)); });
-  if(parts.length===1&&parts[0].t.ok){ const t=parts[0].t; nodes.push(el('div',{class:'facts'},fact('Vòng lên ở cuối','+'+num(t.rise)+' bc',parts[0].tg.expect==='hoi'?'dấu hỏi: từ 2 bán cung':'dấu nặng: dưới 1'),parts[0].tail?fact('Xuống thấp nhất','−'+num(Math.max(0,t.drop))+' bc','so với đầu tiếng'):fact('Độ dài tiếng',Math.round(t.dur)+' ms',parts[0].tg.expect==='hoi'?'dấu hỏi: từ 300':'dấu nặng: dưới 280'))); }
+  if(parts.length===1&&parts[0].t.ok&&parts[0].bk){ const t=parts[0].t, d=splitHoi(parts[0].tg.label); nodes.push(el('div',{class:'facts'},fact('Độ dài tiếng',Math.round(t.dur)+' ms','dấu hỏi: từ 300, dấu nặng chỉ ~200'),fact('Phần dứt '+(d?q(d.tail):'')+' ở cuối',(parts[0].bk.has||t.rise>=1.8)?'Có':'Chưa','nói liền sau phần trầm'))); }
+  else if(parts.length===1&&parts[0].t.ok){ const t=parts[0].t; nodes.push(el('div',{class:'facts'},fact('Vòng lên ở cuối','+'+num(t.rise)+' bc',parts[0].tg.expect==='hoi'?'dấu hỏi: từ 2 bán cung':'dấu nặng: dưới 1'),parts[0].tail?fact('Xuống thấp nhất','−'+num(Math.max(0,t.drop))+' bc','so với đầu tiếng'):fact('Độ dài tiếng',Math.round(t.dur)+' ms',parts[0].tg.expect==='hoi'?'dấu hỏi: từ 300':'dấu nặng: dưới 280'))); }
   const worst=parts.slice().sort((a,b)=>a.score-b.score)[0];
   let tip=toneTip(worst,worst.tail); if(off>0) tip+=' Máy chỉ tách được '+cl.length+'/'+need+' cụm, lần sau nghỉ rõ hơn ở dấu |.';
   return {score:score,nodes:nodes,tip:tip};
@@ -280,7 +293,7 @@ function progress(){
       const a=x.r.sum/x.r.n, h=Math.max(4,H*a/100); g.fillStyle=css(a>=80?'--good':(a>=60?'--warn':'--bad')); g.beginPath(); if(g.roundRect) g.roundRect(cx-bw*0.3,10+H-h,bw*0.6,h,4); else g.rect(cx-bw*0.3,10+H-h,bw*0.6,h); g.fill();
       g.fillStyle=css('--muted'); g.fillText(String(x.r.n),cx,s.h-14); }); });
   const weak=weakWords(), wp=el('div',{class:'panel'},el('b',{text:'Tiếng dấu hỏi còn yếu'}));
-  if(weak.length){ const ch=el('div',{class:'chips'}); weak.slice(0,14).forEach(w=>ch.append(el('span',{class:'chip hoi'},w,el('i',{class:'num',text:String(store.words[w].last)})))); wp.append(ch,el('button',{class:'btn primary wide',type:'button',text:'Luyện '+Math.min(8,weak.length)+' tiếng yếu nhất',onclick:()=>startSession({id:'weak',title:'Luyện tiếng yếu',ex:weak.slice(0,8).map(w=>S(w))})})); }
+  if(weak.length){ const ch=el('div',{class:'chips'}); weak.slice(0,14).forEach(w=>ch.append(el('span',{class:'chip hoi'},w,el('i',{class:'num',text:String(store.words[w].last)})))); wp.append(ch,el('button',{class:'btn primary wide',type:'button',text:'Luyện '+Math.min(8,weak.length)+' tiếng yếu nhất',onclick:()=>startSession({id:'weak',title:'Luyện tiếng yếu',ex:weak.slice(0,8).map(w=>splitHoi(w)?JOIN(w):S(w))})})); }
   else wp.append(el('p',{class:'muted',text:Object.keys(store.words).length?'Chưa có tiếng nào dưới 60 điểm. Tốt lắm.':'Học Bước 1 để máy ghi nhận từng tiếng bạn nói.'}));
   sc.append(wp);
   app.append(topBar('Tiến trình'),sc,navBar());
@@ -293,7 +306,9 @@ function micHelp(){ modal('Chưa dùng được micro','App cần quyền micro 
 
 function renderPrompt(ex){
   const out=[];
-  if(ex.k==='tone'&&ex.mode==='syl'){ const tg=targetsOf(ex), p=el('div',{class:'prompt'+(tg.length>2?' mid':'')}); tg.forEach((g,i)=>{ if(i) p.append(el('span',{class:'sep',text:'·'})); p.append(el('span',{class:g.expect||'',text:g.label})); }); out.push(p); }
+  if(ex.k==='tone'&&ex.mode==='syl'){ const tg=targetsOf(ex), p=el('div',{class:'prompt'+(tg.length>2?' mid':'')}); tg.forEach((g,i)=>{ if(i) p.append(el('span',{class:'sep',text:ex.split?'+':'·'})); p.append(el('span',{class:g.expect||'',text:g.label})); }); out.push(p);
+    if(ex.split) out.push(el('div',{class:'parts'},el('span',{text:'trầm, dài (huyền)'}),el('span',{text:'ngắn, dứt (nặng)'})),el('p',{class:'formula'},el('span',{class:'hoi',text:ex.split.word}),el('span',{class:'eq',text:'='}),ex.split.base+' + '+ex.split.tail));
+    if(ex.join) out.push(el('p',{class:'formula'},el('span',{class:'hoi',text:ex.join.word}),el('span',{class:'eq',text:'='}),ex.join.base+' + '+ex.join.tail),el('p',{class:'hint',text:'Nói '+q(ex.join.base)+' rồi '+q(ex.join.tail)+' nhanh dần, đến khi liền thành một tiếng.'})); }
   else if(ex.k==='tone'){ const p=el('p',{class:'script',style:ex.show.indexOf('|')<0?'text-align:center;font-size:34px;font-weight:800':''}); ex.show.split('|').forEach((c,i)=>{ if(i) p.append(el('span',{class:'pz',text:'|'}));
       const ws=c.trim().split(/\s+/); ws.forEach((w,j)=>{ p.append(j||i?' ':''); const bare=w.replace(/[.,:;?!]/g,''), tn=j===ws.length-1?toneOfWord(bare):null; if(tn) p.append(el('span',{class:tn,text:w})); else p.append(w); }); p.append(' '); }); out.push(p); }
   else if(ex.k==='sustain'||ex.k==='cresc') out.push(el('div',{class:'prompt',text:ex.show+'…'}));
@@ -303,7 +318,7 @@ function renderPrompt(ex){
   return out;
 }
 const ASK={listen:'Bạn nghe thấy tiếng nào?',sustain:'Hít sâu rồi ngân đều một hơi',cresc:'Ngân một hơi, lớn dần',clarity:'Đọc rõ từng tiếng, không nuốt chữ',speech:'Nói như đang đứng trước hội trường'};
-function askOf(ex){ if(ex.k!=='tone') return ASK[ex.k]||''; const tg=targetsOf(ex); if(ex.mode==='chunk') return tg.length>1?'Đọc câu, giữ rõ dấu ở cuối mỗi cụm':'Nói cả cụm, rõ dấu ở tiếng cuối'; if(tg.length===1) return tg[0].expect==='nang'?'Nói đúng dấu nặng':'Nói rõ dấu hỏi'; return tg.length===2&&tg[1].expect==='nang'&&tg[0].expect==='hoi'?'Nói hai tiếng cho khác hẳn nhau':'Nói từng tiếng, tiếng nào đúng dấu tiếng đó'; }
+function askOf(ex){ if(ex.split) return 'Bước 1: tách ra hai tiếng'; if(ex.join) return 'Bước 2: nói liền thành '+q(ex.join.word); if(ex.k!=='tone') return ASK[ex.k]||''; const tg=targetsOf(ex); if(ex.mode==='chunk') return tg.length>1?'Đọc câu, giữ rõ dấu ở cuối mỗi cụm':'Nói cả cụm, rõ dấu ở tiếng cuối'; if(tg.length===1) return tg[0].expect==='nang'?'Nói đúng dấu nặng':'Nói rõ dấu hỏi'; return tg.length===2&&tg[1].expect==='nang'&&tg[0].expect==='hoi'?'Nói hai tiếng cho khác hẳn nhau':'Nói từng tiếng, tiếng nào đúng dấu tiếng đó'; }
 
 function session(){
   const s=sess, ex=s.list[s.i], scored=s.list.filter(e=>e.k!=='info').length;
@@ -318,7 +333,7 @@ function session(){
 
   if(ex.k==='info'){
     box.append(el('div',{class:'ask',text:ex.title})); ex.lines.forEach(t=>box.append(el('p',{style:'font-size:17px',text:t})));
-    if(s.lesson.id==='h1') box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>hum('hoi')},ic('wave'),'Đường hỏi'),el('button',{class:'pillbtn',type:'button',onclick:()=>hum('nang')},ic('wave'),'Đường nặng'),el('button',{class:'pillbtn',type:'button',onclick:()=>hum('hoi',true)},ic('wave'),'Hỏi, thật chậm')),el('p',{class:'small muted',text:'Tiếng ngân mô phỏng đường nét cao độ của hai dấu.'}));
+    if(ex.demo){ const d=splitHoi(ex.demo), W=w=>({kind:'word',text:w}); box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(d.base),W(d.tail),W(d.word)],0.5)},ic('play'),'Nghe ví dụ: '+d.word+' = '+d.base+' + '+d.tail))); }
     bottom.className='dock'; bottom.append(el('button',{class:'btn primary wide',type:'button',text:'Bắt đầu luyện',onclick:next})); return;
   }
 
@@ -335,7 +350,7 @@ function session(){
     box.append(ch);
     if(st.picked==null){ bottom.className='dock'; bottom.append(el('button',{class:'skip',type:'button',text:'Bỏ qua bài tập này',onclick:next})); later(playTarget); }
     else{ const ok=st.picked===st.target; bottom.className='sheet '+(ok?'good':'bad');
-      bottom.append(el('div',{class:'verdict'},el('div',null,el('b',{class:ok?'good-t':'bad-t',text:ok?'Đúng rồi':'Chưa đúng'}),el('span',{class:'tip',text:'Đó là “'+pair[st.target]+'”: '+(st.target?'rơi xuống và tắc, rất ngắn.':'xuống thấp rồi vòng lên, kéo dài.')}))),
+      bottom.append(el('div',{class:'verdict'},el('div',null,el('b',{class:ok?'good-t':'bad-t',text:ok?'Đúng rồi':'Chưa đúng'}),el('span',{class:'tip',text:(()=>{ const d=splitHoi(pair[0]); return st.target?'Đó là '+q(pair[1])+': chỉ có phần dứt, ngắn.':'Đó là '+q(pair[0])+(d?' = '+d.base+' + '+d.tail:'')+': phần trầm rồi phần dứt, dài hơn.'; })()}))),
         el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(pair[0]),W(pair[1])],0.6)},ic('play'),'Nghe lại cả hai')),
         el('div',{class:'btns'},el('button',{class:'btn',type:'button',text:'Câu khác',onclick:()=>{ s.choice=null; render(); }}),el('button',{class:'btn primary',type:'button',text:'Tiếp tục',onclick:next}))); }
     return;
@@ -345,9 +360,10 @@ function session(){
   let ta=null;
   if(ex.custom){ ta=el('textarea',{id:'custom-text','aria-label':'Bài nói của bạn',placeholder:'Dán hoặc gõ bài nói của bạn. Có thể thêm dấu / và // để đánh dấu chỗ nghỉ.'}); try{ ta.value=localStorage.getItem(KEY+':text')||''; }catch(e){} ta.addEventListener('input',()=>{ try{ localStorage.setItem(KEY+':text',ta.value); }catch(e){} }); box.append(ta,el('p',{class:'small muted',text:'Máy đếm số tiếng trong văn bản để tính tốc độ, nên hãy đọc trọn bài.'})); }
   if(ex.k==='tone'){ const tg=targetsOf(ex), aids=el('div',{class:'aids'}), say=ex.show.replace(/\s*\|\s*/g,', ');
-    if(ex.show!=='ưm') aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex),0.5)},ic('play'),'Nghe mẫu'));
-    aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>hum('hoi',true)},ic('wave'),'Đường hỏi'));
-    if(tg.some(g=>g.expect==='nang')) aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>hum('nang')},ic('wave'),'Đường nặng'));
+    const W=w=>({kind:'word',text:w});
+    if(ex.join){ aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(ex.join.word)])},ic('play'),'Nghe mẫu'),
+      el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(ex.join.base),W(ex.join.tail),W(ex.join.word)],0.45)},ic('play'),'Nghe cách ghép')); }
+    else aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex),0.5)},ic('play'),'Nghe mẫu'));
     box.append(aids); }
   else if(ex.k==='clarity'||(ex.k==='speech'&&!ex.custom)) box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex))},ic('play'),'Nghe đọc mẫu')));
 

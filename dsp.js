@@ -24,7 +24,8 @@ var DSP = (function(){
       o=i*hop; var e=0; for(t=0;t<W;t++) e+=x[o+t]*x[o+t];
       db[i]=10*Math.log10(e/W+1e-12);
     }
-    var peak=quant(db,0.95), floor=quant(db,0.1);
+    var mx=-1e9; for(i=0;i<N;i++) if(db[i]>mx) mx=db[i];
+    var peak=Math.max(quant(db,0.95), mx-6), floor=quant(db,0.1);  // short words in a long recording
     var thr=Math.max(peak-28, Math.min(floor+6, peak-12));
     for(i=0;i<N;i++){
       if(db[i]<thr) continue;
@@ -120,6 +121,20 @@ var DSP = (function(){
     var den=m*sxx-sx*sx, slope=den? (m*sxy-sx*sy)/den : 0;
     return {dur:s.dur, gain:slope*(m-1), c:c};
   }
-  return {prep:prep, frames:frames, clusters:clusters, tone:tone, tail:tail, peaks:peaks, cresc:cresc, speech:speech, sustain:sustain, band:band, median:median, clamp:clamp};
+  // A hỏi syllable said the tách–ghép way has two parts: a low part, then a short stopped part.
+  // Look for a loudness dip or a voicing break after the first voiced stretch.
+  function brk(fr,a,b){
+    var n=b-a+1, i, k; if(n<8) return {has:false,depth:0,gap:0};
+    var e=[]; for(i=a;i<=b;i++){ var s=0,m=0; for(k=Math.max(a,i-1);k<=Math.min(b,i+1);k++){ s+=fr.db[k]; m++; } e.push(s/m); }
+    var fv=0; while(fv<n && !(fr.f0[a+fv]>0)) fv++;
+    var lo=Math.max(Math.floor(n*0.3), fv+4), hi=Math.floor(n*0.88); if(lo>=hi) return {has:false,depth:0,gap:0};
+    var vi=lo; for(i=lo;i<=hi;i++) if(e[i]<e[vi]) vi=i;
+    var pre=-1e9, post=-1e9; for(i=0;i<vi;i++) pre=Math.max(pre,e[i]); for(i=vi+1;i<n;i++) post=Math.max(post,e[i]);
+    var depth=Math.min(pre,post)-e[vi], gap=0, run=0;
+    for(i=a+lo;i<=a+hi;i++){ if(!(fr.f0[i]>0)){ run++; if(run>gap) gap=run; } else run=0; }
+    var after=0; for(i=a+vi;i<=b;i++) if(fr.f0[i]>0||fr.db[i]>fr.thr) after++;
+    return {has:(depth>=3||gap*fr.hop>=30)&&after*fr.hop>=40, depth:depth, gap:gap*fr.hop};
+  }
+  return {brk:brk,prep:prep, frames:frames, clusters:clusters, tone:tone, tail:tail, peaks:peaks, cresc:cresc, speech:speech, sustain:sustain, band:band, median:median, clamp:clamp};
 })();
 if(typeof module!=='undefined') module.exports=DSP;

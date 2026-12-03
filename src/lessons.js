@@ -9,10 +9,35 @@ const isHoi=w=>chars(w).some(c=>H2N[c]);
 const isNang=w=>chars(w).some(c=>NANG[c]);
 const twin=w=>Array.from(w.normalize('NFC')).map(c=>H2N[c]||c).join('');
 const toneOfWord=w=>isHoi(w)?'hoi':(isNang(w)?'nang':null);
+/* Tách–ghép: tiếng dấu hỏi = cả tiếng mang dấu huyền + phần cuối mang dấu nặng, nói liền.
+   Kiểu 1 vần một nguyên âm: tủ = tù + ụ. Kiểu 2 vần ua/ưa/ia: của = cùa + ợ.
+   Kiểu 3 vần cuối i/y hoặc o/u: chổi = chồi + ị, đảo = đào + ụ. Kiểu 4 vần cuối m/n/ng/nh: bản = bàn + ự. */
+const HUYEN={'ả':'à','ẩ':'ầ','ẳ':'ằ','ẻ':'è','ể':'ề','ỉ':'ì','ỏ':'ò','ổ':'ồ','ở':'ờ','ủ':'ù','ử':'ừ','ỷ':'ỳ'};
+const PLAIN={'ả':'a','ẩ':'â','ẳ':'ă','ẻ':'e','ể':'ê','ỉ':'i','ỏ':'o','ổ':'ô','ở':'ơ','ủ':'u','ử':'ư','ỷ':'y'};
+const NANG_OF={'a':'ạ','ă':'ặ','â':'ậ','e':'ẹ','ê':'ệ','i':'ị','y':'ỵ','o':'ọ','ô':'ộ','ơ':'ợ','u':'ụ','ư':'ự'};
+const ONSETS=['ngh','ng','nh','ch','gh','kh','ph','th','tr','qu','gi','b','c','d','đ','g','h','k','l','m','n','p','r','s','t','v','x'];
+const KIND=['','vần một nguyên âm','vần ua, ưa, ia','vần cuối i, y, o, u','vần cuối m, n, ng, nh'];
+function splitHoi(w){
+  const lw=w.toLowerCase().normalize('NFC'); if(!isHoi(lw)||/\s/.test(lw)) return null;
+  const base=Array.from(lw).map(c=>HUYEN[c]||c).join(''), plain=Array.from(lw).map(c=>PLAIN[c]||c).join('');
+  let r=plain;
+  for(const o of ONSETS){ if(r.startsWith(o)&&r.length>o.length){ r=r.slice(o.length); break; } }
+  let tail,type;
+  if(/(m|n|ng|nh)$/.test(r)){ tail='ự'; type=4; }
+  else if(/^(ua|ưa|ia|ya)$/.test(r)){ tail='ợ'; type=2; }
+  else if(r.length>1&&/[iy]$/.test(r)&&r!=='uy'){ tail='ị'; type=3; }
+  else if(r.length>1&&/[ou]$/.test(r)){ tail='ụ'; type=3; }
+  else { tail=NANG_OF[r.slice(-1)]; type=1; }
+  return {word:lw,base:base,tail:tail,type:type,kind:KIND[type]};
+}
 const countSyl=t=>{ const m=t.replace(/[\/*|]/g,' ').match(/[\p{L}\p{N}]+/gu); return m?m.length:0; };
 
 /* ---------- curriculum ---------- */
 const L=w=>({k:'listen',w:w});
+const SPL=w=>{ const d=splitHoi(w); return {k:'tone',mode:'syl',split:d,show:d.base+' '+d.tail,expect:['huyen','nang'],cap:'Nói hai tiếng rời, nghỉ nửa giây: “'+d.base+'” trầm và dài, “'+d.tail+'” ngắn, dứt'}; };
+const JOIN=w=>({k:'tone',mode:'syl',show:w,join:splitHoi(w)});
+const M=w=>[SPL(w),JOIN(w)];
+const INFO=(title,lines,demo)=>({k:'info',title:title,lines:lines,demo:demo});
 const S=(show,cap,expect)=>({k:'tone',mode:'syl',show:show,cap:cap,expect:expect});
 const P=w=>S(w+' '+twin(w),'Nói hai tiếng, nghỉ nửa giây ở giữa');
 const CH=a=>S(a.join(' '),'Nói từng tiếng, nghỉ nửa giây giữa các tiếng');
@@ -21,12 +46,20 @@ const SP=(text,focus)=>({k:'speech',text:text,focus:focus});
 const ALL=['pace','pause','pitch','dyn','tail'];
 const STAGES=[
  {n:1,name:'Sửa dấu hỏi',sub:'Hết nói hỏi thành nặng',lessons:[
-  {id:'h1',title:'Nghe ra khác biệt',sub:'Tai nhận ra trước, miệng sửa sau',ex:[
-    {k:'info',title:'Hai đường giọng',lines:['Dấu hỏi: giọng đi xuống thấp rồi vòng lên, kéo dài.','Dấu nặng: giọng rơi xuống rồi tắc lại ngay, rất ngắn.','Người nói ngọng thường cắt cụt tiếng trước khi kịp vòng lên. Việc của bạn là kéo dài và thả giọng đi lên.']},
-    L('bảo'),L('củ'),L('tả'),L('mở'),
-    S('ưm','Ngậm miệng, ngân: xuống thấp rồi vòng lên',['hoi']),S('ả','Nói quá lên: dài và vòng'),S('ạ','Ngắn, rơi và tắc'),S('ả ạ','Nói hai tiếng, nghỉ nửa giây ở giữa')]},
-  {id:'h2',title:'Tiếng mở',sub:'cả, tủ, củ, mở…',ex:[S('cả'),S('tủ'),S('củ'),S('mở'),L('tủ'),S('kể'),S('đổ'),S('nghỉ'),S('quả')]},
-  {id:'h3',title:'Tiếng có âm cuối',sub:'bảo, hỏi, phải, hiểu…',ex:[S('bảo'),S('hỏi'),S('phải'),S('hiểu'),L('hải'),S('bảy'),S('tuổi'),S('sửa'),S('giỏi')]},
+  {id:'h1',title:'Hiểu dấu hỏi',sub:'Dấu hỏi = huyền + nặng, nói liền',ex:[
+    INFO('Dấu hỏi gồm hai phần',['Phần đầu là cả tiếng nói trầm như dấu huyền. Phần cuối là nguyên âm cuối nói ngắn, dứt như dấu nặng. Hai phần nói liền thành một tiếng.','tủ = tù + ụ · của = cùa + ợ · chổi = chồi + ị · bản = bàn + ự','Người ngọng chỉ nói phần cuối nên “tủ” thành “tụ”. Cách sửa: tách ra nói hai tiếng, rồi nói nhanh dần cho liền lại.'],'tủ'),
+    L('bảo'),L('củ'),L('tả'),L('mở'),SPL('ả'),JOIN('ả')]},
+  {id:'k1',title:'Kiểu 1: một nguyên âm',sub:'tủ = tù + ụ',ex:[
+    INFO('Vần chỉ có một nguyên âm',['Cả tiếng mang dấu huyền, cộng nguyên âm đó mang dấu nặng.','tủ = tù + ụ · cả = cà + ạ · rổ = rồ + ộ · tẻ = tè + ẹ · củ = cù + ụ','Mỗi từ luyện hai bước: tách ra hai tiếng, rồi nói liền thành một.'],'cả')].concat(M('tủ'),M('cả'),M('củ'),M('rổ'),M('mở'))},
+  {id:'k2',title:'Kiểu 1: luyện thêm',sub:'kể, đổ, bỏ, nghỉ, quả',ex:[].concat(M('kể'),M('đổ'),M('bỏ'),M('nghỉ'),M('quả'))},
+  {id:'k3',title:'Kiểu 2: vần ua, ưa, ia',sub:'của = cùa + ợ',ex:[
+    INFO('Vần ua, ưa, ia',['Cả tiếng mang dấu huyền, cộng âm “ợ”.','của = cùa + ợ · rửa = rừa + ợ · tỉa = tìa + ợ'],'của')].concat(M('của'),M('rửa'),M('tỉa'),M('cửa'),M('lửa'))},
+  {id:'k4',title:'Kiểu 3: vần cuối i, y',sub:'chổi = chồi + ị',ex:[
+    INFO('Vần kết thúc bằng i hoặc y',['Cả tiếng mang dấu huyền, cộng âm “ị” ngắn.','chổi = chồi + ị · hỏi = hòi + ị · bảy = bày + ị · tuổi = tuồi + ị'],'chổi')].concat(M('chổi'),M('hỏi'),M('phải'),M('bảy'),M('tuổi'))},
+  {id:'k5',title:'Kiểu 3: vần cuối o, u',sub:'đảo = đào + ụ',ex:[
+    INFO('Vần kết thúc bằng o hoặc u',['Chữ o, u ở cuối vần đọc là âm u. Cả tiếng mang dấu huyền, cộng âm “ụ” ngắn.','đảo = đào + ụ · bảo = bào + ụ · hiểu = hiều + ụ'],'đảo')].concat(M('đảo'),M('bảo'),M('chảo'),M('hiểu'),M('khẩu'))},
+  {id:'k6',title:'Kiểu 4: vần cuối m, n, ng, nh',sub:'bản = bàn + ự',ex:[
+    INFO('Vần kết thúc bằng m, n, ng, nh',['Cả tiếng mang dấu huyền, cộng âm “ự” ngắn, hơi ngân qua mũi.','bản = bàn + ự · tỉnh = tình + ự · biển = biền + ự'],'bản')].concat(M('bản'),M('tỉnh'),M('biển'),M('cảm'),M('hỏng'))},
   {id:'h4',title:'Cặp hỏi và nặng 1',sub:'Hai tiếng, hai nghĩa',ex:[P('bảo'),P('tả'),P('củ'),P('tủ'),L('nghỉ'),P('nghỉ'),P('đổ'),P('mở')]},
   {id:'h5',title:'Cặp hỏi và nặng 2',sub:'Hai tiếng, hai nghĩa',ex:[P('kể'),P('quả'),P('hải'),P('bản'),L('lửa'),P('tỉnh'),P('lửa'),P('sử')]},
   {id:'h6',title:'Chuỗi tiếng rời',sub:'Giữ đường vòng qua nhiều tiếng',ex:[CH(['thử','hỏi','cả','tổ']),CH(['bảy','quả','bưởi']),CH(['nghỉ','ở','biển']),CH(['cửa','sổ','mở']),CH(['phải','hiểu','cả']),CH(['bảo','bạn','hỏi','lại'])]},
@@ -63,6 +96,8 @@ function targetsOf(ex){
 }
 function exLabel(ex){
   if(ex.k==='listen') return 'Nghe: '+ex.w+' / '+twin(ex.w);
+  if(ex.split) return 'Tách: '+ex.split.base+' + '+ex.split.tail;
+  if(ex.join) return 'Ghép: '+ex.join.word;
   if(ex.k==='tone') return ex.show.replace(/\s*\|\s*/g,' ');
   if(ex.k==='sustain') return 'Ngân “'+ex.show+'” một hơi';
   if(ex.k==='cresc') return 'Ngân lớn dần';
@@ -82,6 +117,8 @@ const spokenChunk=t=>t.replace(/\s*\|\s*/g,', ');
 const spokenScript=t=>t.replace(/\s\/\/\s/g,'. ').replace(/\s\/\s/g,', ').replace(/\*/g,'').replace(/\s+/g,' ').trim();
 function clipsOf(ex){
   if(ex.k==='listen') return [{kind:'word',text:ex.w},{kind:'word',text:twin(ex.w)}];
+  if(ex.k==='info'&&ex.demo){ const d=splitHoi(ex.demo); return [{kind:'word',text:d.base},{kind:'word',text:d.tail},{kind:'word',text:d.word}]; }
+  if(ex.join) return [{kind:'word',text:ex.join.word},{kind:'word',text:ex.join.base},{kind:'word',text:ex.join.tail}];
   if(ex.k==='tone'&&ex.mode==='syl') return targetsOf(ex).filter(g=>g.label!=='ưm').map(g=>({kind:'word',text:g.label}));
   if(ex.k==='tone') return [{kind:'sent',text:spokenChunk(ex.show)}];
   if(ex.k==='clarity') return [{kind:'sent',text:ex.text}];
@@ -93,7 +130,7 @@ function allClips(){
   ALL_LESSONS.forEach(l=>l.ex.forEach(ex=>clipsOf(ex).forEach(c=>{ const id=clipId(c.kind,c.text); if(!seen[id]){ seen[id]=1; out.push({id:id,kind:c.kind,text:c.text}); } })));
   return out;
 }
-return {H2N:H2N,isHoi:isHoi,isNang:isNang,twin:twin,toneOfWord:toneOfWord,countSyl:countSyl,S:S,ALL:ALL,STAGES:STAGES,ALL_LESSONS:ALL_LESSONS,
+return {JOIN:JOIN,splitHoi:splitHoi,H2N:H2N,isHoi:isHoi,isNang:isNang,twin:twin,toneOfWord:toneOfWord,countSyl:countSyl,S:S,ALL:ALL,STAGES:STAGES,ALL_LESSONS:ALL_LESSONS,
   targetsOf:targetsOf,exLabel:exLabel,clipId:clipId,clipsOf:clipsOf,allClips:allClips};
 })();
 if(typeof module!=='undefined') module.exports=GV;
