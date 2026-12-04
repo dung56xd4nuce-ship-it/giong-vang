@@ -1,2 +1,3 @@
 app/audio/
 .audio-cache/
+__pycache__/
