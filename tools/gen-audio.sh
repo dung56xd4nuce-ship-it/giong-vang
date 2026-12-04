@@ -35,14 +35,14 @@ if [ -z "$best" ]; then
   best=edge
 fi
 echo "ENGINE=$best" | tee app/audio/ENGINE
-# trim the silence voices leave at both ends (keeps 40 ms), so tù…ụ…tủ plays at the pace the app asks for
+# trim the silence voices leave at both ends; the end is trimmed gently (keeps 250 ms below -65 dB) so the quiet hook of a hỏi tone survives, so tù…ụ…tủ plays at the pace the app asks for
 python3 - "$best" <<'PY'
 import json, subprocess, sys
 src = ".audio-cache/" + sys.argv[1]
 for c in json.load(open("/tmp/clips.json", encoding="utf-8")):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{src}/{c['id']}.mp3", "-af",
-        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04,areverse,"
-        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04,areverse",
+        "silenceremove=start_periods=1:start_threshold=-55dB:start_silence=0.05,areverse,"
+        "silenceremove=start_periods=1:start_threshold=-65dB:start_silence=0.25,areverse",
         "-ac", "1", "-ar", "24000", "-b:a", "64k", f"app/audio/{c['id']}.mp3"], check=True)
 PY
 echo "final: $(node tools/score_voice.js /tmp/clips.json app/audio)"
