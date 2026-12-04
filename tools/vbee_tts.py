@@ -1,90 +1,101 @@
-"""Render model clips with Vbee (Vietnamese TTS). Usage: vbee_tts.py clips.json cache_dir
+"""Render model clips with Vbee (Vietnamese TTS, legacy app API).
+Usage: vbee_tts.py clips.json cache_dir voice_name [voice_name...] [--tone-only]
 Credentials come from env VBEE_APP_ID / VBEE_TOKEN (GitHub secrets), never from the repo.
-Each northern voice is rendered into cache_dir/<voice>/<id>.mp3; clips already cached are skipped."""
-import json, os, subprocess, sys, time, urllib.error
+Clips go to cache_dir/<voice_name>/<id>.mp3; clips already cached are skipped.
+Flow (docs: api-docs.vbee.vn, "Text to Speech (Legacy)"): POST /api/v1/tts -> request_id,
+then GET /api/v1/tts/<request_id> until it is done and download its audio_link."""
+import json, os, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 
-API = "https://api.vbee.vn/v1/tts"
-VOICES = {  # name -> candidate codes (the first one Vbee accepts is used)
-    "ngochuyen": ["hn_female_ngochuyen_full_48k-fhg"],
-    "maiphuong": ["hn_female_maiphuong_vdts_48k-fhg", "hn_female_maiphuong_full_48k-fhg", "hn_female_maiphuong_vdts_48k-hsmm"],
-}
-SPEED = {"word": 0.8, "sent": 0.9, "talk": 0.95}
+BASE = "https://vbee.vn/api/v1/tts"
+VOICES = {"ngochuyen": "hn_female_ngochuyen_full_48k-fhg", "maiphuong": "hn_female_maiphuong_vdts_48k-fhg",
+          "manhdung": "hn_male_manhdung_news_48k-fhg", "thanhlong": "hn_male_thanhlong_talk_48k-fhg"}
+SPEED = {"word": "0.8", "sent": "0.9", "talk": "1.0"}
+HOI_NANG = set("ảẩẳẻểỉỏổởủửỷạậặẹệịọộợụựỵ")
 
-def call(code, text, speed):
-    """One request through curl with a hard 45 s limit, so a stalled stream can never hang the build."""
-    body = json.dumps({"text": text, "voiceCode": code, "outputFormat": "mp3", "bitrate": 128,
-                       "speed": speed, "mode": "sync"})
-    out = "/tmp/vbee.out"
-    r = subprocess.run(["curl", "-sS", "--max-time", "45", "--connect-timeout", "15", "-o", out,
-                        "-w", "%{http_code} %{content_type} %{size_download}", "-X", "POST", API,
-                        "-H", "Authorization: Bearer " + os.environ["VBEE_TOKEN"],
-                        "-H", "App-Id: " + os.environ["VBEE_APP_ID"],
-                        "-H", "Content-Type: application/json", "--data-binary", body],
-                       capture_output=True, text=True)
-    info = r.stdout.strip()
-    data = open(out, "rb").read() if os.path.exists(out) else b""
+def curl(args, timeout=40):
+    r = subprocess.run(["curl", "-sS", "--max-time", str(timeout), "--connect-timeout", "15"] + args,
+                       capture_output=True)
     if r.returncode != 0:
-        raise RuntimeError(f"curl {r.returncode} {r.stderr.strip()[:120]} ({info}, {len(data)} bytes)")
-    code_ = int(info.split()[0])
-    if code_ != 200 or data[:1] == b"{":
-        raise urllib.error.HTTPError(API, code_, data[:200].decode("utf-8", "replace"), None, None)
-    return data
+        raise RuntimeError("curl %d %s" % (r.returncode, r.stderr.decode()[:150]))
+    return r.stdout
+
+def auth():
+    return ["-H", "Authorization: Bearer " + os.environ["VBEE_TOKEN"], "-H", "App-Id: " + os.environ["VBEE_APP_ID"]]
+
+def api(args):
+    out = curl(args)
+    try:
+        j = json.loads(out)
+    except ValueError:
+        raise RuntimeError("not JSON: %r" % out[:150])
+    if j.get("status") != 1:
+        raise RuntimeError("Vbee error %s %s" % (j.get("error_code"), j.get("error_message")))
+    return j["result"]
 
 def render(code, c, path):
     text = c["text"] + ("." if c["kind"] == "word" else "")
-    for attempt in range(5):
+    body = json.dumps({"app_id": os.environ["VBEE_APP_ID"], "response_type": "indirect",
+                       "callback_url": "https://example.com/vbee-callback", "input_text": text,
+                       "voice_code": code, "audio_type": "mp3", "bitrate": 128, "speed_rate": SPEED[c["kind"]]})
+    last = None
+    for attempt in range(3):
         try:
-            data = call(code, text, SPEED[c["kind"]])
-            if len(data) < 800:
-                raise RuntimeError("audio too short")
-            open(path, "wb").write(data)
-            return
-        except urllib.error.HTTPError as e:
-            msg = e.msg
-            if e.code in (400, 401):
-                raise RuntimeError(f"{e.code} {msg}")
-            print("retry", e.code, msg, flush=True)
-        except Exception as e:
-            print("retry", c["text"][:20], e, flush=True)
-        time.sleep(2 + 2 * attempt)
-        if attempt >= 2 and c is FIRST[0]:
-            break
-    raise RuntimeError("gave up on " + c["text"])
-
-FIRST = [None]
+            rid = api(["-X", "POST", BASE, "-H", "Content-Type: application/json", "--data-binary", body] + auth())["request_id"]
+            for _ in range(60):
+                time.sleep(1.5)
+                res = api([BASE + "/" + rid] + auth())
+                st = str(res.get("status", "")).upper()
+                if st == "SUCCESS" and res.get("audio_link"):
+                    data = curl(["-L", res["audio_link"]], timeout=60)
+                    if len(data) < 800:
+                        raise RuntimeError("audio too short")
+                    open(path, "wb").write(data)
+                    return
+                if st in ("FAILURE", "FAILED", "ERROR"):
+                    raise RuntimeError("request failed: %s" % res)
+            raise RuntimeError("timed out waiting for " + rid)
+        except RuntimeError as e:
+            last = e
+            if "error" in str(e).lower() and ("token" in str(e).lower() or "401" in str(e)):
+                break
+            time.sleep(2 + 3 * attempt)
+    raise RuntimeError("%s: %s" % (c["text"], last))
 
 def main():
-    clips = json.load(open(sys.argv[1], encoding="utf-8"))
-    cache = sys.argv[2]
-    FIRST[0] = clips[0]
-    done = []
-    for name, codes in VOICES.items():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    tone_only = "--tone-only" in sys.argv
+    clips = json.load(open(args[0], encoding="utf-8"))
+    cache, names = args[1], args[2:]
+    if tone_only:
+        clips = [c for c in clips if c["kind"] == "word" and set(c["text"]) & HOI_NANG]
+    ok = []
+    for name in names:
+        code = VOICES[name]
         out = os.path.join(cache, name)
         os.makedirs(out, exist_ok=True)
-        code = None
-        for cand in codes:
-            try:
-                render(cand, clips[0], os.path.join(out, clips[0]["id"] + ".mp3"))
-                code = cand
-                break
-            except RuntimeError as e:
-                print(f"voice {cand} rejected: {e}", flush=True)
-                if str(e).startswith("401"):
-                    sys.exit("Vbee rejected the credentials (401). Check VBEE_APP_ID / VBEE_TOKEN.")
-        if not code:
+        todo = [c for c in clips if not (os.path.exists(os.path.join(out, c["id"] + ".mp3")) and
+                                        os.path.getsize(os.path.join(out, c["id"] + ".mp3")) > 800)]
+        try:  # first clip alone: fail fast on a bad voice or bad credentials
+            if todo:
+                render(code, todo[0], os.path.join(out, todo[0]["id"] + ".mp3"))
+        except RuntimeError as e:
+            print("voice %s unusable: %s" % (name, e), flush=True)
             continue
-        n = 0
-        for c in clips:
-            p = os.path.join(out, c["id"] + ".mp3")
-            if os.path.exists(p) and os.path.getsize(p) > 800:
-                continue
-            render(code, c, p)
-            n += 1
-            if n % 20 == 0:
-                print(f"  {name}: {n} clips", flush=True)
-        print(f"vbee {name} ({code}): {n} new, {len(clips)} total", flush=True)
-        done.append(name)
-    if not done:
-        sys.exit("no Vbee voice could be used")
+        errors = []
+        def job(c):
+            try:
+                render(code, c, os.path.join(out, c["id"] + ".mp3"))
+            except RuntimeError as e:
+                errors.append(str(e))
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(job, todo[1:]))
+        print("vbee %s: %d rendered, %d failed%s" % (name, len(todo) - len(errors), len(errors),
+              (" e.g. " + errors[0]) if errors else ""), flush=True)
+        if not errors:
+            ok.append(name)
+    if not ok:
+        sys.exit("no Vbee voice rendered completely")
+    print("OK_VOICES=" + ",".join(ok))
 
 main()
