@@ -33,6 +33,7 @@ jobs:
         env:
           VBEE_APP_ID: ${{ secrets.VBEE_APP_ID }}
           VBEE_TOKEN: ${{ secrets.VBEE_TOKEN }}
+          GV_VBEE_VOICES: ngochuyen@0.5 maiphuong@0.5 maiphuong@0.6
         run: ./build.sh && tools/gen-audio.sh
 
       - name: Build APK

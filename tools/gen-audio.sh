@@ -10,8 +10,8 @@ mkdir -p app/audio .audio-cache
 best=""; bestscore=-1
 if [ -n "${VBEE_TOKEN:-}" ] && [ -n "${VBEE_APP_ID:-}" ]; then
   # 1) render only the hỏi/nặng words in four northern voices and score them
-  timeout 1200 python3 -u tools/vbee_tts.py /tmp/clips.json .audio-cache ngochuyen maiphuong manhdung thanhlong --tone-only || true
-  for v in ngochuyen maiphuong manhdung thanhlong; do
+  timeout 1200 python3 -u tools/vbee_tts.py /tmp/clips.json .audio-cache ${GV_VBEE_VOICES:-ngochuyen maiphuong manhdung thanhlong} --tone-only || true
+  for v in ${GV_VBEE_VOICES:-ngochuyen maiphuong manhdung thanhlong}; do
     [ -d ".audio-cache/$v" ] || continue
     s=$(node tools/score_voice.js /tmp/clips.json ".audio-cache/$v"); echo "score $v: $s"
     p=$(echo "$s" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["pass"] if d["total"]>=50 else -1)')

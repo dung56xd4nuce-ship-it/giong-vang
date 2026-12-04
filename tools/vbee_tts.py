@@ -42,11 +42,11 @@ def api(args):
         raise RuntimeError("Vbee error %s %s" % (j.get("error_code"), j.get("error_message")))
     return j["result"]
 
-def render(code, c, path):
+def render(code, c, path, wspeed=None):
     text = c["text"] + ("." if c["kind"] == "word" else "")
     body = json.dumps({"app_id": secret("VBEE_APP_ID"), "response_type": "indirect",
                        "callback_url": "https://example.com/vbee-callback", "input_text": text,
-                       "voice_code": code, "audio_type": "mp3", "bitrate": 128, "speed_rate": SPEED[c["kind"]]})
+                       "voice_code": code, "audio_type": "mp3", "bitrate": 128, "speed_rate": (wspeed if (wspeed and c["kind"] == "word") else SPEED[c["kind"]])})
     last = None
     for attempt in range(3):
         try:
@@ -80,21 +80,22 @@ def main():
         clips = [c for c in clips if c["kind"] == "word" and set(c["text"]) & HOI_NANG]
     ok = []
     for name in names:
-        code = VOICES[name]
+        base, _, wsp = name.partition("@")  # e.g. maiphuong@0.5 = slower single words
+        code = VOICES[base]
         out = os.path.join(cache, name)
         os.makedirs(out, exist_ok=True)
         todo = [c for c in clips if not (os.path.exists(os.path.join(out, c["id"] + ".mp3")) and
                                         os.path.getsize(os.path.join(out, c["id"] + ".mp3")) > 800)]
         try:  # first clip alone: fail fast on a bad voice or bad credentials
             if todo:
-                render(code, todo[0], os.path.join(out, todo[0]["id"] + ".mp3"))
+                render(code, todo[0], os.path.join(out, todo[0]["id"] + ".mp3"), wsp or None)
         except RuntimeError as e:
             print("voice %s unusable: %s" % (name, e), flush=True)
             continue
         errors = []
         def job(c):
             try:
-                render(code, c, os.path.join(out, c["id"] + ".mp3"))
+                render(code, c, os.path.join(out, c["id"] + ".mp3"), wsp or None)
             except RuntimeError as e:
                 errors.append(str(e))
         with ThreadPoolExecutor(4) as ex:
