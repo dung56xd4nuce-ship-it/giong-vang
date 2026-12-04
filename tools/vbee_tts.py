@@ -20,8 +20,17 @@ def curl(args, timeout=40):
         raise RuntimeError("curl %d %s" % (r.returncode, r.stderr.decode()[:150]))
     return r.stdout
 
+def secret(name):
+    """Secrets pasted by hand often carry a trailing newline or the 'ID:'/'Token:' label; a newline
+    inside a header ends the headers early and breaks the request, so clean them."""
+    v = os.environ[name].strip()
+    for label in ("ID:", "Id:", "App ID:", "Token:", "Bearer "):
+        if v.startswith(label):
+            v = v[len(label):].strip()
+    return v.split()[0] if v.split() else v
+
 def auth():
-    return ["-H", "Authorization: Bearer " + os.environ["VBEE_TOKEN"], "-H", "App-Id: " + os.environ["VBEE_APP_ID"]]
+    return ["-H", "Authorization: Bearer " + secret("VBEE_TOKEN"), "-H", "App-Id: " + secret("VBEE_APP_ID")]
 
 def api(args):
     out = curl(args)
@@ -35,7 +44,7 @@ def api(args):
 
 def render(code, c, path):
     text = c["text"] + ("." if c["kind"] == "word" else "")
-    body = json.dumps({"app_id": os.environ["VBEE_APP_ID"], "response_type": "indirect",
+    body = json.dumps({"app_id": secret("VBEE_APP_ID"), "response_type": "indirect",
                        "callback_url": "https://example.com/vbee-callback", "input_text": text,
                        "voice_code": code, "audio_type": "mp3", "bitrate": 128, "speed_rate": SPEED[c["kind"]]})
     last = None
