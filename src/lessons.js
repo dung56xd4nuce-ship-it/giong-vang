@@ -35,7 +35,11 @@ const countSyl=t=>{ const m=t.replace(/[\/*|]/g,' ').match(/[\p{L}\p{N}]+/gu); r
 /* ---------- curriculum ---------- */
 const L=w=>({k:'listen',w:w});
 const SPL=w=>{ const d=splitHoi(w); return {k:'tone',mode:'syl',split:d,show:d.base+' '+d.tail,expect:['huyen','nang'],cap:'Nói hai tiếng rời, nghỉ nửa giây: “'+d.base+'” trầm và dài, “'+d.tail+'” ngắn, dứt'}; };
-const JOIN=w=>({k:'tone',mode:'syl',show:w,join:splitHoi(w)});
+// Each practised hỏi word also gets a short everyday phrase: voices read a word far more naturally in context.
+const PHRASE={'ả':'chị ả','tủ':'cái tủ','cả':'tất cả','củ':'dưa củ','rổ':'cái rổ','mở':'mở cửa','kể':'kể chuyện','đổ':'đổ nước','bỏ':'bỏ đi','nghỉ':'nghỉ ngơi','quả':'quả cam',
+  'của':'của tôi','rửa':'rửa tay','tỉa':'tỉa cây','cửa':'cánh cửa','lửa':'ngọn lửa','chổi':'cái chổi','hỏi':'câu hỏi','phải':'bên phải','bảy':'bảy giờ','tuổi':'tuổi trẻ',
+  'đảo':'hòn đảo','bảo':'bảo vệ','chảo':'cái chảo','hiểu':'hiểu biết','khẩu':'khẩu trang','bản':'bản vẽ','tỉnh':'tỉnh dậy','biển':'bờ biển','cảm':'cảm ơn','hỏng':'hỏng rồi'};
+const JOIN=w=>{ const d=splitHoi(w); if(d) d.phrase=PHRASE[d.word]||null; return {k:'tone',mode:'syl',show:w,join:d}; };
 const M=w=>[SPL(w),JOIN(w)];
 const INFO=(title,lines,demo)=>({k:'info',title:title,lines:lines,demo:demo});
 const S=(show,cap,expect)=>({k:'tone',mode:'syl',show:show,cap:cap,expect:expect});
@@ -118,7 +122,7 @@ const spokenScript=t=>t.replace(/\s\/\/\s/g,'. ').replace(/\s\/\s/g,', ').replac
 function clipsOf(ex){
   if(ex.k==='listen') return [{kind:'word',text:ex.w},{kind:'word',text:twin(ex.w)}];
   if(ex.k==='info'&&ex.demo){ const d=splitHoi(ex.demo); return [{kind:'word',text:d.base},{kind:'word',text:d.tail},{kind:'word',text:d.word}]; }
-  if(ex.join) return [{kind:'word',text:ex.join.word},{kind:'word',text:ex.join.base},{kind:'word',text:ex.join.tail}];
+  if(ex.join) return [{kind:'word',text:ex.join.word},{kind:'word',text:ex.join.base},{kind:'word',text:ex.join.tail}].concat(ex.join.phrase?[{kind:'sent',text:ex.join.phrase}]:[]);
   if(ex.k==='tone'&&ex.mode==='syl') return targetsOf(ex).filter(g=>g.label!=='ưm').map(g=>({kind:'word',text:g.label}));
   if(ex.k==='tone') return [{kind:'sent',text:spokenChunk(ex.show)}];
   if(ex.k==='clarity') return [{kind:'sent',text:ex.text}];

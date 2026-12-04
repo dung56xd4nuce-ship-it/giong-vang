@@ -26,7 +26,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Model audio cache
+        uses: actions/cache@v4
+        with:
+          path: .audio-cache
+          key: audio-${{ hashFiles('src/lessons.js', 'tools/vbee_tts.py', 'tools/tts.py') }}
+          restore-keys: audio-
       - name: Render model audio
+        env:
+          VBEE_APP_ID: ${{ secrets.VBEE_APP_ID }}
+          VBEE_TOKEN: ${{ secrets.VBEE_TOKEN }}
         run: ./build.sh && tools/gen-audio.sh
       - name: Collect site files
         run: |

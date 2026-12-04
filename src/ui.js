@@ -69,12 +69,14 @@ const Model={
   play(clips,gap){
     this.stop(); const tk=++this.token; let i=0; const g=gap==null?0.45:gap;
     const step=()=>{ if(tk!==this.token||i>=clips.length) return; const c=clips[i++];
-      this.load(clipId(c.kind,c.text)).then(buf=>{ if(tk!==this.token) return; const ctx=AC(), n=ctx.createBufferSource(); n.buffer=buf; n.connect(ctx.destination); n.onended=()=>{ if(this.src===n) this.src=null; setTimeout(step,g*1000); }; this.src=n; n.start(); })
+      this.load(clipId(c.kind,c.text)).then(buf=>{ if(tk!==this.token) return; const ctx=AC(), n=ctx.createBufferSource(); n.buffer=buf; n.connect(ctx.destination); n.onended=()=>{ if(this.src===n) this.src=null; setTimeout(step,(c.gap!=null?c.gap:g)*1000); }; this.src=n; n.start(); })
         .catch(()=>{ if(tk!==this.token) return; const rest=[c].concat(clips.slice(i)); i=clips.length; TTS.say(rest.map(x=>x.text).join('. '),c.kind==='word'?0.75:0.9); }); };
     step();
   },
   stop(){ this.token++; if(this.src){ try{ this.src.stop(); }catch(e){} this.src=null; } TTS.stop(); }
 };
+// Tách–ghép demo: apart, closer, then joined into the hỏi word.
+function ghep(d){ const W=(t,g)=>({kind:'word',text:t,gap:g}); return [W(d.base,0.7),W(d.tail,1.0),W(d.base,0.12),W(d.tail,0.9),W(d.word,0.5)]; }
 function playBuf(buf){ try{ const c=AC(), b=c.createBuffer(1,buf.length,buf.sampleRate); b.getChannelData(0).set(buf.getChannelData(0)); const s=c.createBufferSource(); s.buffer=b; s.connect(c.destination); s.start(); }catch(e){} }
 function viVoice(){ try{ return (window.speechSynthesis.getVoices()||[]).filter(v=>/^vi/i.test(v.lang))[0]||null; }catch(e){ return null; } }
 try{ if(window.speechSynthesis){ window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=function(){}; } }catch(e){}
@@ -308,7 +310,7 @@ function renderPrompt(ex){
   const out=[];
   if(ex.k==='tone'&&ex.mode==='syl'){ const tg=targetsOf(ex), p=el('div',{class:'prompt'+(tg.length>2?' mid':'')}); tg.forEach((g,i)=>{ if(i) p.append(el('span',{class:'sep',text:ex.split?'+':'·'})); p.append(el('span',{class:g.expect||'',text:g.label})); }); out.push(p);
     if(ex.split) out.push(el('div',{class:'parts'},el('span',{text:'trầm, dài (huyền)'}),el('span',{text:'ngắn, dứt (nặng)'})),el('p',{class:'formula'},el('span',{class:'hoi',text:ex.split.word}),el('span',{class:'eq',text:'='}),ex.split.base+' + '+ex.split.tail));
-    if(ex.join) out.push(el('p',{class:'formula'},el('span',{class:'hoi',text:ex.join.word}),el('span',{class:'eq',text:'='}),ex.join.base+' + '+ex.join.tail),el('p',{class:'hint',text:'Nói '+q(ex.join.base)+' rồi '+q(ex.join.tail)+' nhanh dần, đến khi liền thành một tiếng.'})); }
+    if(ex.join) out.push(el('p',{class:'formula'},el('span',{class:'hoi',text:ex.join.word}),el('span',{class:'eq',text:'='}),ex.join.base+' + '+ex.join.tail),el('p',{class:'hint',text:'Nói '+q(ex.join.base)+' rồi '+q(ex.join.tail)+' nhanh dần, đến khi liền thành một tiếng.'+(ex.join.phrase?' Rồi nói cả cụm “'+ex.join.phrase+'”.':'')})); }
   else if(ex.k==='tone'){ const p=el('p',{class:'script',style:ex.show.indexOf('|')<0?'text-align:center;font-size:34px;font-weight:800':''}); ex.show.split('|').forEach((c,i)=>{ if(i) p.append(el('span',{class:'pz',text:'|'}));
       const ws=c.trim().split(/\s+/); ws.forEach((w,j)=>{ p.append(j||i?' ':''); const bare=w.replace(/[.,:;?!]/g,''), tn=j===ws.length-1?toneOfWord(bare):null; if(tn) p.append(el('span',{class:tn,text:w})); else p.append(w); }); p.append(' '); }); out.push(p); }
   else if(ex.k==='sustain'||ex.k==='cresc') out.push(el('div',{class:'prompt',text:ex.show+'…'}));
@@ -333,7 +335,7 @@ function session(){
 
   if(ex.k==='info'){
     box.append(el('div',{class:'ask',text:ex.title})); ex.lines.forEach(t=>box.append(el('p',{style:'font-size:17px',text:t})));
-    if(ex.demo){ const d=splitHoi(ex.demo), W=w=>({kind:'word',text:w}); box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(d.base),W(d.tail),W(d.word)],0.5)},ic('play'),'Nghe ví dụ: '+d.word+' = '+d.base+' + '+d.tail))); }
+    if(ex.demo){ const d=splitHoi(ex.demo), W=w=>({kind:'word',text:w}); box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(ghep(d))},ic('play'),'Nghe ví dụ: '+d.word+' = '+d.base+' + '+d.tail))); }
     bottom.className='dock'; bottom.append(el('button',{class:'btn primary wide',type:'button',text:'Bắt đầu luyện',onclick:next})); return;
   }
 
@@ -362,7 +364,8 @@ function session(){
   if(ex.k==='tone'){ const tg=targetsOf(ex), aids=el('div',{class:'aids'}), say=ex.show.replace(/\s*\|\s*/g,', ');
     const W=w=>({kind:'word',text:w});
     if(ex.join){ aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(ex.join.word)])},ic('play'),'Nghe mẫu'),
-      el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([W(ex.join.base),W(ex.join.tail),W(ex.join.word)],0.45)},ic('play'),'Nghe cách ghép')); }
+      el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(ghep(ex.join))},ic('play'),'Nghe cách ghép'));
+      if(ex.join.phrase) aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play([{kind:'sent',text:ex.join.phrase}])},ic('play'),'Trong cụm: '+ex.join.phrase)); }
     else aids.append(el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex),0.5)},ic('play'),'Nghe mẫu'));
     box.append(aids); }
   else if(ex.k==='clarity'||(ex.k==='speech'&&!ex.custom)) box.append(el('div',{class:'aids',style:'justify-content:flex-start'},el('button',{class:'pillbtn',type:'button',onclick:()=>Model.play(clipsOf(ex))},ic('play'),'Nghe đọc mẫu')));

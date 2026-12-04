@@ -1,24 +1,44 @@
 #!/bin/bash
 # Renders app/audio/*.mp3 for every clip in src/lessons.js. Runs in CI (needs internet).
-# First choice: Microsoft neural voice (edge-tts). Fallback: Piper, an open-source voice that runs on the build machine.
+# With VBEE_APP_ID/VBEE_TOKEN secrets: Vbee northern voices, each scored on hỏi/nặng and the best one kept.
+# Without them (or if Vbee fails): Microsoft voice via edge-tts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node tools/phrases.js > /tmp/clips.json
-mkdir -p app/audio
-pip install --quiet --upgrade edge-tts
-if timeout 240 python3 tools/tts.py /tmp/clips.json app/audio; then
-  echo "ENGINE=edge" | tee app/audio/ENGINE
-else
-  echo "::warning::edge-tts unavailable, using Piper"
-  rm -f app/audio/*.mp3
-  pip install --quiet piper-tts
-  V=vi_VN-vais1000-medium; B=https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium
-  curl -sSfL -o /tmp/$V.onnx "$B/$V.onnx"; curl -sSfL -o /tmp/$V.onnx.json "$B/$V.onnx.json"
-  python3 tools/piper_tts.py /tmp/clips.json app/audio /tmp/$V.onnx
-  echo "ENGINE=piper" | tee app/audio/ENGINE
-fi
 command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
-pip install --quiet praat-parselmouth
-python3 tools/fix_tone.py /tmp/clips.json app/audio
-node tools/check_tone.js /tmp/clips.json app/audio | tail -1
+mkdir -p app/audio .audio-cache
+best=""; bestscore=-1
+if [ -n "${VBEE_TOKEN:-}" ] && [ -n "${VBEE_APP_ID:-}" ]; then
+  if python3 tools/vbee_tts.py /tmp/clips.json .audio-cache; then
+    for d in .audio-cache/*/; do
+      v=$(basename "$d"); [ "$v" = edge ] && continue
+      s=$(node tools/score_voice.js /tmp/clips.json "$d"); echo "score $v: $s"
+      p=$(echo "$s" | python3 -c 'import json,sys;print(json.load(sys.stdin)["pass"])')
+      if [ "$p" -gt "$bestscore" ]; then best=$v; bestscore=$p; fi
+    done
+  else
+    echo "::warning::Vbee failed, falling back to edge-tts"
+  fi
+else
+  echo "::warning::No VBEE secrets, using edge-tts"
+fi
+if [ -z "$best" ]; then
+  pip install --quiet --upgrade edge-tts
+  mkdir -p .audio-cache/edge
+  timeout 300 python3 tools/tts.py /tmp/clips.json .audio-cache/edge
+  echo "score edge: $(node tools/score_voice.js /tmp/clips.json .audio-cache/edge)"
+  best=edge
+fi
+echo "ENGINE=$best" | tee app/audio/ENGINE
+# trim the silence voices leave at both ends (keeps 40 ms), so tù…ụ…tủ plays at the pace the app asks for
+python3 - "$best" <<'PY'
+import json, subprocess, sys
+src = ".audio-cache/" + sys.argv[1]
+for c in json.load(open("/tmp/clips.json", encoding="utf-8")):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{src}/{c['id']}.mp3", "-af",
+        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04,areverse,"
+        "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04,areverse",
+        "-ac", "1", "-ar", "24000", "-b:a", "64k", f"app/audio/{c['id']}.mp3"], check=True)
+PY
+echo "final: $(node tools/score_voice.js /tmp/clips.json app/audio)"
 ls app/audio/*.mp3 | wc -l; du -sh app/audio
