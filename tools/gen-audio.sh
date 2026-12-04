@@ -9,7 +9,7 @@ command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get instal
 mkdir -p app/audio .audio-cache
 best=""; bestscore=-1
 if [ -n "${VBEE_TOKEN:-}" ] && [ -n "${VBEE_APP_ID:-}" ]; then
-  if python3 tools/vbee_tts.py /tmp/clips.json .audio-cache; then
+  if timeout 900 python3 -u tools/vbee_tts.py /tmp/clips.json .audio-cache; then
     for d in .audio-cache/*/; do
       v=$(basename "$d"); [ "$v" = edge ] && continue
       s=$(node tools/score_voice.js /tmp/clips.json "$d"); echo "score $v: $s"
